@@ -1,0 +1,360 @@
+# Event Ticketing Platform — Architecture (Source of Truth)
+
+> **Purpose of this document.** This is the canonical architecture reference for the
+> platform. It is written to be consumed by both humans and coding LLMs. When
+> implementing, **treat the Invariants and Hard Rules (§10) as non-negotiable
+> constraints.** If a task seems to require violating one, stop and flag it rather
+> than working around it.
+>
+> **Status:** Living document. Last updated 2026-06-10.
+> Sections marked `OPEN` are not yet decided — do not invent answers for them.
+
+---
+
+## 1. Vision & Scope
+
+A self-serve, multi-tenant event ticketing platform (think Eventbrite, growing toward
+Tixr/Ticketmaster capabilities). Organizers sign up, create events, and sell tickets;
+buyers across the country discover events and purchase tickets.
+
+### Confirmed product constraints
+
+| Dimension | Decision | Implication |
+|---|---|---|
+| Inventory model | **Tiered general admission** (GA, VIP, and other categories). **No reserved seating.** | Inventory is a per-ticket-type integer counter, not a seat map. |
+| Demand profile | **Steady long-tail now**, must be **onsale/high-demand ready later**. | Build correct concurrency now; defer virtual-queue machinery, but pre-draw the seam. |
+| Supply side | **Self-serve organizers** (multi-tenant marketplace). | Onboarding, KYC, marketplace payments, payouts, per-organizer branding, abuse surface. |
+| Resale / secondary market | Not in v1. | Keep ticket ownership/transfer model clean so it can be added later. |
+
+---
+
+## 2. Technology Stack
+
+| Layer | Choice | Notes |
+|---|---|---|
+| Backend | **TypeScript + NestJS** | Framework modules map 1:1 to bounded contexts (§4). DI + module encapsulation enforce boundaries. |
+| Frontend | **Next.js (React)** | SSR/SEO for public event pages (discovery), rich organizer dashboards, CDN-friendly. |
+| Primary DB | **PostgreSQL** | Single primary writer; read replicas added for scale. Source of truth for inventory & orders. |
+| Cache / future hot-path | **Redis** | Caching now; atomic-decrement inventory strategy for hot events later (ADR-003). |
+| Payments | **Stripe (Connect, Express)** | Only accessed inside the `settlement` module (HR-1). MoR-ready (ADR-002). |
+| Money units | **Integer minor units (cents)** | Never floats. Currency tracked per event. |
+
+ORM/migration tool and exact infra (hosting, queue) are `OPEN` (§11) but assume a
+Postgres-backed job/queue mechanism for async work until decided.
+
+---
+
+## 3. Architectural Decisions (ADRs)
+
+### ADR-001: Modular monolith, not microservices
+
+**Decision.** One deployable application, one primary Postgres. Enforce **strict module
+boundaries in code** (the bounded contexts in §4). Communicate between modules via
+in-process domain events and explicit interfaces — never by reaching into another
+module's tables.
+
+**Rationale.**
+- Scale of data/tenants/traffic is a *different axis* from service decomposition.
+  Microservices solve an **organizational** problem (many teams deploying
+  independently) at the cost of distributed-systems complexity. One team + a
+  correctness-critical core → that tax is not worth paying in v1.
+- "Many customers, many events, nationwide, high traffic" is a **scaling** problem,
+  solved identically with or without splitting: stateless app tier, read replicas,
+  caching, CDN.
+- Ticketing's hard problem is **concentration** (one hot event hammering one inventory
+  row). Microservices do *nothing* for that — the hot row is still hot. Solved via
+  ADR-003, not decomposition.
+
+**Consequences / extraction seams.** Keep Inventory & Orders in the monolith; scale it,
+never split it. Pre-drawn first-to-extract-later candidates (do NOT extract in v1):
+Discovery/Search, Notifications, Door scan/validation.
+
+**Geo constraint.** Inventory writes are **single-region / single-writer** (INV-2).
+Replicate reads globally (CDN/replicas); keep writes in one region.
+
+### ADR-002: Marketplace payments — start on Stripe Connect, stay MoR-ready
+
+**Decision.** Payments behind a `SettlementProvider` interface (§8). Ship v1 with
+**Stripe Connect (Express)** only. Design so a future **Merchant-of-Record (MoR)**
+implementation can slot in behind the same interface, potentially routed per-organizer.
+
+**Rationale (margin trade).** On a $50 ticket with a $4.00 platform fee:
+
+| | Stripe Connect | You as MoR |
+|---|---|---|
+| Card processing | ~2.9% + $0.30 ≈ $1.87 | negotiated ~2.3–2.5% + $0.10 ≈ $1.40 |
+| Gross margin / ticket | ≈ $2.05 | ≈ $2.55 **+ float** |
+| Compliance owned by | mostly Stripe | **you** (KYC, 1099-K, sales tax, chargebacks, possible money-transmitter licensing) |
+
+MoR adds ~$0.40–0.60/ticket + treasury float, but only pays for its ops overhead at
+serious GMV. Connect ships fast and offloads compliance.
+
+**Consequences.** Build the interface + `settlement` module now; implement ONLY
+`StripeConnectProvider`. Do **not** build MoR machinery yet (HR-3). **Record an
+`organizer_earnings` row on every order** regardless of model (INV-4) — cheap insurance
+so a future ledger has its truth source with no back-fill.
+
+### ADR-003: Inventory concurrency — Postgres row-locking now, Redis escape hatch later
+
+**Decision.** v1 enforces inventory correctness with **Postgres transactional atomic
+conditional updates** (see §7) in the same transaction as the hold/order write. Keep the
+inventory module behind a narrow interface so a **Redis atomic-decrement** strategy drops
+in for hot events later without touching callers.
+
+**Future high-demand path (additive, no v1 rework):** (1) virtual queue gates entry into
+`HELD`; (2) Redis atomic decrement for the hot event; (3) horizontal app tier + read
+replicas everywhere else.
+
+### ADR-004: End-to-end TypeScript (NestJS + Next.js)
+
+**Decision.** TypeScript across backend and frontend. NestJS modules are the physical
+embodiment of the bounded contexts; Next.js serves public pages and dashboards.
+
+**Rationale.** One language reduces context-switching and shared-type duplication
+(DTOs/contracts shared between API and UI). NestJS's module system + dependency injection
+let us *enforce* the boundary rules (HR-2) structurally, not just by convention. Strong
+static types are a meaningful guardrail for AI-assisted codegen.
+
+---
+
+## 4. Bounded Contexts (Modules)
+
+Each is a NestJS module with its own internal model and a public provider interface.
+**No module reads another module's tables directly** (HR-2). Cross-module communication
+is via injected interfaces + domain events.
+
+| Context | Owns | Notes |
+|---|---|---|
+| **Identity & Orgs** | users, organizers (tenants), members/roles, auth | Multi-tenant root. Every domain row is tenant-scoped (INV-3). |
+| **Catalog** | events, ticket types (GA/VIP/…), pricing, publish state | The organizer's authoring surface. |
+| **Inventory & Orders** | reservation state machine, carts, holds, orders | **Contention-critical core.** Stays in monolith; scaled, never split. |
+| **Settlement (Payments & Payouts)** | charges, refunds, marketplace splits, payouts, `organizer_earnings` | Only place the Stripe SDK may be called (HR-1). |
+| **Fulfillment** | issued tickets, QR/barcodes, transfers, door scan/validation | Post-purchase + scanning app. Extraction seam. |
+| **Notifications** | email/SMS confirmations, reminders | Async, queue + workers. Extraction seam. |
+| **Discovery** | public search, event pages, SEO | Read-optimized. Extraction seam. |
+
+---
+
+## 5. Repository Layout (concrete)
+
+Monorepo, end-to-end TypeScript. Illustrative — adjust as it grows, but keep module
+isolation intact.
+
+```
+/apps
+  /api            # NestJS modular monolith
+    /src
+      /modules
+        /identity        # Identity & Orgs context
+        /catalog         # Catalog context
+        /ordering        # Inventory & Orders context (holds, orders, state machine)
+        /settlement      # Payments & Payouts — ONLY module importing the Stripe SDK
+        /fulfillment     # Tickets, QR, transfers, scan/validation
+        /notifications   # Async senders + workers
+        /discovery       # Public search / read models
+      /shared            # cross-cutting: domain-event bus, idempotency, money type, errors
+      main.ts
+  /web            # Next.js (buyer site + organizer dashboard)
+/packages
+  /contracts      # Shared DTOs / API types consumed by both api and web
+/docs
+  architecture.md # THIS FILE — source of truth
+```
+
+**Module boundary rule (enforced):** a module may import another module's *public
+provider interface* (exported from its module file) but never its entities, repositories,
+or internal services. Prefer domain events for side effects that cross contexts.
+
+---
+
+## 6. The Reservation Lifecycle (core state machine)
+
+Everything in the purchase path hangs off this.
+
+```
+AVAILABLE → HELD (timer, ~10 min) → RESERVED (payment in flight) → SOLD
+                  │ expire                    │ fail/timeout
+                  ▼                           │
+              AVAILABLE  ←────────────────────┘
+```
+
+**Invariant (INV-1).** Inventory is decremented from `available` at the **HELD**
+transition — *before* payment succeeds — and released automatically on expiry, payment
+failure, or abandonment. Overselling almost always comes from decrementing only at
+payment time. **Never** treat "available" and "paid" as the only two states.
+
+**Seam note.** The virtual queue (future) gates `AVAILABLE → HELD`.
+
+---
+
+## 7. Checkout Saga (detailed)
+
+This is the correctness centerpiece. It is where **overselling** and **double-charging**
+creep in. Implement exactly to this spec.
+
+### 7.1 Inventory data model (the contended row)
+
+```
+ticket_type      ( id, event_id, name, price_cents, currency, ... )
+ticket_inventory ( ticket_type_id PK→ticket_type, total INT, sold INT, held INT )
+   -- available is DERIVED: total - sold - held   (never stored)
+   -- ONE row per ticket type = the row that gets hot for a hot event
+hold        ( id, hold_group_id, ticket_type_id, qty, status, expires_at, ... )
+order       ( id, hold_group_id, buyer_id, status, amount_cents, fee_cents,
+              currency, payment_intent_id, idempotency_key, ... )
+organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents )
+```
+
+### 7.2 Idempotency mechanisms (use all three)
+
+1. **Client idempotency keys** on `POST /holds` and `POST /orders`: client sends an
+   `Idempotency-Key` header; an `idempotency_keys` table stores (key, request hash,
+   stored response, status). A NestJS interceptor returns the stored response on replay.
+   Prevents double-submit / double-click from creating duplicate holds or orders.
+2. **Stripe idempotency keys** on every mutating Stripe call, derived from the order id.
+   A retried PaymentIntent creation returns the same intent — never a second charge.
+3. **Webhook idempotency**: persist processed Stripe event ids; guard every state
+   transition with a status check in the `UPDATE ... WHERE status = <expected>` clause so
+   a transition can only happen once even under duplicate/retried webhooks.
+
+### 7.3 Happy path (three phases)
+
+**Phase 1 — Create hold (`AVAILABLE → HELD`).** Single Postgres transaction:
+- For each line item, atomic conditional update:
+  ```sql
+  UPDATE ticket_inventory
+     SET held = held + :qty
+   WHERE ticket_type_id = :id
+     AND (total - sold - held) >= :qty;   -- 0 rows affected ⇒ insufficient ⇒ abort tx
+  ```
+- Insert `hold` rows with `expires_at = now() + interval '10 minutes'` under one
+  `hold_group_id`. Commit. Return the hold group + expiry.
+
+**Phase 2 — Create order + PaymentIntent (`HELD → RESERVED`).**
+- Validate the hold group is still live (not expired). If expired → reject; re-hold.
+- Insert `order` (status `PENDING_PAYMENT`) in a transaction. **Compute all amounts
+  server-side** (never trust client amounts). Write `organizer_earnings` (INV-4). Commit.
+- **Outside any DB transaction** (HR-4), call Stripe to create a PaymentIntent —
+  destination charge: `application_fee_amount` = platform fee, `transfer_data.destination`
+  = organizer's connected account; idempotency key = order id. Store `payment_intent_id`
+  on the order. Return `client_secret` to the frontend.
+
+**Phase 3 — Finalize (`RESERVED → SOLD`).**
+- Frontend confirms the PaymentIntent directly with Stripe (Stripe.js / PaymentElement).
+- The **Stripe webhook `payment_intent.succeeded` is the authoritative completion
+  signal** (HR-5). On receipt: verify signature → look up order by `payment_intent_id`
+  (idempotently) → in **one** transaction move inventory `held → sold` for the line items
+  (`held = held - qty`, `sold = sold + qty`) and set order `PAID` (guarded by
+  `WHERE status='PENDING_PAYMENT'`) → commit.
+- Emit `OrderPaid` domain event → Fulfillment issues tickets/QR (idempotently), and
+  Notifications sends confirmation. **Never issue tickets before the webhook confirms.**
+
+### 7.4 Failure modes — required handling
+
+| # | Scenario | Required handling |
+|---|---|---|
+| F1 | Insufficient inventory at hold | Atomic conditional update affects 0 rows → abort tx → `409`. Nothing held. |
+| F2 | Hold expires before payment | Sweeper releases (`held -= qty`). Paying an expired hold is rejected; re-hold (may be sold out). |
+| F3 | PaymentIntent create times out / client retries | Stripe idempotency key (order id) returns same intent — no double charge. |
+| F4 | Card declined (`payment_intent.payment_failed`) | Order → `PAYMENT_FAILED`. **Keep the hold until expiry** so buyer can retry another card. |
+| F5 | **Charge succeeds at Stripe but our DB commit fails** | Stripe retries the webhook (up to ~3 days). Idempotent handler completes `held→sold` + fulfillment on retry. Reconciliation alert if a succeeded PI has no `PAID` order past a threshold. |
+| F6 | Duplicate / retried webhooks | Processed-event-id table + status-guarded `UPDATE` make the transition exactly-once. |
+| F7 | Double-submit checkout | Client idempotency key → one order per hold group. |
+| F8 | Buyer abandons after hold | Hold expires → swept → inventory returns to available. |
+| F9 | Oversell race | Impossible: atomic conditional update serializes concurrent holds on the row. |
+| F10 | Refund / event cancellation | `settlement.refund` → Stripe refund (reverses fee + transfer). On `charge.refunded` webhook, update order/earnings; return inventory to available **only** per policy (e.g. cancellation), not for a normal post-event refund. |
+| F11 | Ticket issuance partially fails | Order stays `PAID`. Fulfillment is event-driven, idempotent (one ticket per line unit), and retried by the worker. |
+
+### 7.5 Sweeper
+
+A scheduled job releases expired holds: for `hold` rows where `expires_at < now()` and
+`status='ACTIVE'`, decrement `ticket_inventory.held` and mark the hold `EXPIRED`, each in
+a guarded transaction so a hold can be released at most once (and never if it already
+converted to an order that was paid).
+
+---
+
+## 8. Settlement Abstraction (the money seam)
+
+Both payment models run the **identical checkout flow**; only money movement differs:
+
+```
+interface SettlementProvider {
+  createCharge(order, paymentMethod) -> ChargeResult     // collect from buyer
+  refund(charge, amount) -> RefundResult
+  recordOrganizerEarning(order)                          // what the organizer is owed
+  payout(organizer, period) -> PayoutResult              // move money to organizer
+  onboardOrganizer(org) -> OnboardingState               // KYC / account setup
+}
+```
+
+- **StripeConnectProvider (v1):** destination charge w/ application fee; `payout` ≈ no-op
+  (Stripe pays on schedule); `onboardOrganizer` = Stripe hosted KYC.
+- **MoRProvider (future):** charges to *our* account; `recordOrganizerEarning` writes to
+  a ledger we own; `payout` runs our own transfers; `onboardOrganizer` = our KYC + bank
+  verification.
+
+**Cannot be fully hidden by the interface (real product/legal leaks, build only at MoR
+adoption):** fund custody + double-entry ledger, chargeback liability, tax (1099-K, sales
+tax), refund timing, money-transmitter licensing.
+
+---
+
+## 9. Scaling Strategy
+
+| Stressor | Mechanism |
+|---|---|
+| Many concurrent buyers across many events | Stateless app tier, N instances behind a load balancer |
+| Read-heavy discovery / event pages | Postgres read replicas + Redis/CDN caching; reads never hit primary |
+| Geographic latency | CDN at the edge for pages/assets (US = one region) |
+| Single hot event (concentration) | ADR-003 path: virtual queue + Redis decrement + horizontal app tier |
+| Postgres write ceiling (far future) | Partition/shard by tenant or event — not near-term |
+
+---
+
+## 10. Invariants & Hard Rules
+
+Non-negotiable. Coding agents: do not violate; flag instead.
+
+- **INV-1** — Inventory decrements at `HELD`, not at payment. Auto-release on
+  expiry/failure/abandonment. (§6)
+- **INV-2** — Inventory writes are single-region / single-writer. (ADR-001)
+- **INV-3** — Every domain row is tenant-scoped (belongs to an organizer). No un-scoped
+  queries on tenant data.
+- **INV-4** — Every order records an `organizer_earnings` row regardless of payment
+  model. (ADR-002)
+- **INV-5** — All money is stored/computed in integer minor units (cents); amounts are
+  computed server-side only, never trusted from the client.
+- **HR-1** — **The Stripe SDK may be called ONLY inside the `settlement` module.** No
+  exceptions.
+- **HR-2** — No module reads/writes another module's tables directly. Use its public
+  interface or domain events.
+- **HR-3** — Do not build MoR machinery (ledger, payout engine, tax, custom KYC) until
+  explicitly decided. Build only the interface + Connect adapter + earnings record.
+- **HR-4** — **Never call Stripe (or any network service) inside an open Postgres
+  transaction.** Commit DB work, then make the network call, then record the result.
+- **HR-5** — Order/payment finalization is driven by the **Stripe webhook**, never solely
+  by the client-side confirmation return (it can be lost). Webhook handlers are idempotent.
+
+---
+
+## 11. Open Decisions (`OPEN` — do not invent answers)
+
+- **ORM / migration tool** — (e.g. Prisma vs TypeORM vs Drizzle vs Kysely). Undecided.
+- **Async/queue mechanism** — Postgres-backed (e.g. pg-boss) vs Redis (BullMQ) vs broker.
+  Undecided; assume Postgres-backed until chosen.
+- **Auth approach** — session vs token, buyer vs organizer identity, SSO. Undecided.
+- **QR / ticket validation format** — signed-token scheme, offline validation. Undecided.
+- **Hold timer duration** — default 10 min, configurable per event; final value TBD.
+- **Hosting / infra topology** — undecided.
+
+---
+
+## 12. Change Log
+
+- 2026-06-10 — Added ADR-004 (end-to-end TypeScript), §2 tech stack, §5 repo layout, and
+  §7 detailed Checkout Saga (idempotency, three-phase flow, 11 failure modes, sweeper).
+  Added INV-5, HR-4, HR-5.
+- 2026-06-10 — Initial document: ADR-001 (modular monolith), ADR-002 (Stripe Connect,
+  MoR-ready), ADR-003 (Postgres locking, Redis later), bounded contexts, reservation
+  lifecycle, settlement abstraction, invariants.
