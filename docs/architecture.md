@@ -563,6 +563,14 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-11 — Phase 1 (Identity, tenancy & RBAC): `identity` module with an
+  `IdentityProvider` seam (Clerk impl — HR-7, the only Clerk importer — + a Fake for
+  tests), GUEST→REGISTERED find-or-create/merge by normalized email (INV-7), permission
+  catalog + `can()` + global `AuthGuard`→`PermissionsGuard` enforcing permissions (INV-6)
+  within route org scope (INV-3), org self-signup (`org.owner`), and idempotent role
+  seeding (`platform.admin`, `org.owner`; platform admins via a synthetic-org membership).
+  Sample protected endpoint (`/orgs/:orgId/dashboard`) verified rejecting anonymous/cross-
+  tenant at runtime. 8 new tests (14 total); import-lint confirms the Clerk boundary.
 - 2026-06-11 — Phase 0 (path-to-production) scaffolding: monorepo workspace; NestJS app
   (`apps/api/src/main.ts`, `app.module.ts`) with `/healthz` + `/readyz`; `worker.ts`
   (pg-boss) hosting the §7.5 sweeper; `shared/` primitives (Money/INV-5, errors, Queue

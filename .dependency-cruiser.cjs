@@ -32,6 +32,7 @@ module.exports = {
     doNotFollow: { path: 'node_modules' },
     // No path aliases in use, so no tsConfig needed; dependency-cruiser parses TS directly.
     tsPreCompilationDeps: true,
-    exclude: { path: '\\.test\\.ts$' },
+    // Only lint source; never compiled output (dist legitimately imports the SDKs) or tests.
+    exclude: { path: '(^|/)dist(/|$)|\\.test\\.ts$' },
   },
 };

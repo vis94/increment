@@ -1,12 +1,22 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { DbModule } from './db/db.module';
 import { HealthModule } from './modules/health/health.module';
+import { IdentityModule } from './modules/identity/identity.module';
+import { AuthGuard } from './modules/identity/auth.guard';
+import { PermissionsGuard } from './modules/identity/permissions.guard';
 
-// Root module. Feature modules (identity, catalog, ordering, settlement, fulfillment,
-// notifications, discovery) are added here as the phases land — each maps 1:1 to a
-// bounded context (docs/architecture.md §4) and may only depend on another module's
-// public provider, never its internals (HR-2).
+// Root module. Feature modules map 1:1 to bounded contexts (docs/architecture.md §4) and
+// may only depend on another module's public provider, never its internals (HR-2).
+//
+// Global guards run in order: AuthGuard populates request.principal from a verified
+// session, then PermissionsGuard enforces @RequirePermissions (INV-6) within the route's
+// org scope (INV-3).
 @Module({
-  imports: [DbModule, HealthModule],
+  imports: [DbModule, HealthModule, IdentityModule],
+  providers: [
+    { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
+  ],
 })
 export class AppModule {}
