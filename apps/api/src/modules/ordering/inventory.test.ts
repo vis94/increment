@@ -1,17 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
-import { createTestDb } from '../../db/test-db.js';
-import { organizations, users } from '../../db/schema/identity.js';
-import { events, ticketTypes } from '../../db/schema/catalog.js';
-import { ticketInventory, orders } from '../../db/schema/ordering.js';
+import { createTestDb } from '../../db/test-db';
+import { organizations, users } from '../../db/schema/identity';
+import { events, ticketTypes } from '../../db/schema/catalog';
+import { ticketInventory, orders } from '../../db/schema/ordering';
 import {
   createHoldGroup,
   createOrderForHoldGroup,
   markOrderPaid,
   releaseExpiredHolds,
   InsufficientInventoryError,
-} from './inventory.js';
+} from './inventory';
 
 const PRICE = 5000; // $50.00 (INV-5, minor units)
 

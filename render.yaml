@@ -1,0 +1,54 @@
+# Render blueprint for the managed-split deployment (ADR-010). The web app (Next.js)
+# is hosted on Vercel separately (added in Phase 3). This provisions the API, the worker,
+# managed Postgres, and managed Redis. NOTE: requires a Render account; validate on first
+# deploy (cannot be built locally — no Docker in the dev environment).
+services:
+  - type: web
+    name: increment-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    region: ohio
+    plan: standard
+    healthCheckPath: /readyz
+    # Expand/contract migrations run before the new version takes traffic.
+    preDeployCommand: node dist/db/migrate.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: increment-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: increment-redis
+          property: connectionString
+
+  - type: worker
+    name: increment-worker
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    dockerCommand: node dist/worker.js
+    region: ohio
+    plan: standard
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: increment-db
+          property: connectionString
+
+  - type: redis
+    name: increment-redis
+    region: ohio
+    plan: starter
+    maxmemoryPolicy: noeviction # for caching/future hot-path (ADR-003); not the inventory source of truth
+
+databases:
+  - name: increment-db
+    region: ohio
+    plan: standard # single primary writer (INV-2); add read replicas as load grows

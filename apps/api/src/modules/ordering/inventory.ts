@@ -6,8 +6,8 @@ import {
   holds,
   orders,
   orderItems,
-} from '../../db/schema/ordering.js';
-import { organizerEarnings } from '../../db/schema/settlement.js';
+} from '../../db/schema/ordering';
+import { organizerEarnings } from '../../db/schema/settlement';
 
 // ─── Inventory & Orders — core reservation transitions (§7) ──────────────────
 // Driver-agnostic: works against any Drizzle Postgres database/transaction, so the

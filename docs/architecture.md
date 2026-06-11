@@ -563,6 +563,14 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-11 — Phase 0 (path-to-production) scaffolding: monorepo workspace; NestJS app
+  (`apps/api/src/main.ts`, `app.module.ts`) with `/healthz` + `/readyz`; `worker.ts`
+  (pg-boss) hosting the §7.5 sweeper; `shared/` primitives (Money/INV-5, errors, Queue
+  interface); CI (`.github/workflows/ci.yml`) with dependency-cruiser **import-lint
+  enforcing HR-1/HR-7**; production migration runner (`src/db/migrate.ts`, expand/contract);
+  Docker + Render blueprint + `docs/deployment.md` (ADR-010). Standardized `apps/api` on
+  **CommonJS** (NestJS DI relies on emitted decorator metadata, which the esbuild/tsx path
+  drops); tests still run via tsx, app builds via `nest build`.
 - 2026-06-10 — Implemented the Drizzle schema in `apps/api/src/db/schema/` (one file per
   bounded context): identity (users/orgs/roles/permissions/memberships), catalog
   (events/ticket_types), ordering (ticket_inventory/hold_groups/holds/orders/order_items/
