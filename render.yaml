@@ -58,4 +58,4 @@ services:
 databases:
   - name: increment-db
     region: ohio
-    plan: standard # single primary writer (INV-2); add read replicas as load grows
+    plan: basic_256mb # single primary writer (INV-2); bump tier + add read replicas as load grows
