@@ -1,0 +1,246 @@
+import { and, eq, lt, sql } from 'drizzle-orm';
+import type { PgDatabase } from 'drizzle-orm/pg-core';
+import {
+  ticketInventory,
+  holdGroups,
+  holds,
+  orders,
+  orderItems,
+} from '../../db/schema/ordering.js';
+import { organizerEarnings } from '../../db/schema/settlement.js';
+
+// ─── Inventory & Orders — core reservation transitions (§7) ──────────────────
+// Driver-agnostic: works against any Drizzle Postgres database/transaction, so the
+// same code runs in production (node-postgres) and in tests (PGlite). Each function
+// owns its transaction boundary per the saga; NO network calls happen inside these
+// transactions (HR-4) — Stripe lives in the settlement module.
+
+type AnyDb = PgDatabase<any, any, any>;
+
+const DEFAULT_HOLD_TTL_MS = 10 * 60 * 1000; // 10 minutes (§6, configurable per event)
+
+export class InsufficientInventoryError extends Error {
+  constructor(public readonly ticketTypeId: string) {
+    super(`Insufficient inventory for ticket type ${ticketTypeId}`);
+    this.name = 'InsufficientInventoryError';
+  }
+}
+
+export class HoldExpiredError extends Error {
+  constructor(public readonly holdGroupId: string) {
+    super(`Hold group ${holdGroupId} is expired or inactive`);
+    this.name = 'HoldExpiredError';
+  }
+}
+
+export interface HoldLine {
+  ticketTypeId: string;
+  qty: number;
+}
+
+/**
+ * Phase 1 — AVAILABLE → HELD (§7.3).
+ * Atomically holds `qty` of each ticket type in a single transaction. The conditional
+ * UPDATE only succeeds while `available (= total - sold - held) >= qty`, so overselling
+ * is impossible (INV-1); a 0-row result means insufficient inventory and aborts the tx.
+ */
+export async function createHoldGroup(
+  db: AnyDb,
+  params: { eventId: string; lines: HoldLine[]; ttlMs?: number },
+): Promise<{ holdGroupId: string; expiresAt: Date }> {
+  const ttl = params.ttlMs ?? DEFAULT_HOLD_TTL_MS;
+  const expiresAt = new Date(Date.now() + ttl);
+
+  return db.transaction(async (tx) => {
+    const [group] = await tx
+      .insert(holdGroups)
+      .values({ eventId: params.eventId })
+      .returning({ id: holdGroups.id });
+
+    for (const line of params.lines) {
+      const updated = await tx
+        .update(ticketInventory)
+        .set({ held: sql`${ticketInventory.held} + ${line.qty}` })
+        .where(
+          and(
+            eq(ticketInventory.ticketTypeId, line.ticketTypeId),
+            // available = total - sold - held
+            sql`${ticketInventory.total} - ${ticketInventory.sold} - ${ticketInventory.held} >= ${line.qty}`,
+          ),
+        )
+        .returning({ ticketTypeId: ticketInventory.ticketTypeId });
+
+      if (updated.length === 0) {
+        throw new InsufficientInventoryError(line.ticketTypeId);
+      }
+
+      await tx.insert(holds).values({
+        holdGroupId: group.id,
+        ticketTypeId: line.ticketTypeId,
+        qty: line.qty,
+        expiresAt,
+      });
+    }
+
+    return { holdGroupId: group.id, expiresAt };
+  });
+}
+
+export interface OrderLine extends HoldLine {
+  unitPriceCents: number;
+}
+
+/**
+ * Phase 2 (DB portion) — create the order while still HELD (§7.3).
+ * Validates the hold group is live, computes amounts SERVER-SIDE (INV-5), writes the
+ * order + line items + organizer_earnings (INV-4). The Stripe PaymentIntent is created
+ * AFTER this commits, in the settlement module (HR-4) — not here.
+ *
+ * Fee model (ADR-002 example): platform fee is charged ON TOP of face value — the buyer
+ * pays face + fee, the organizer's net is the face value.
+ */
+export async function createOrderForHoldGroup(
+  db: AnyDb,
+  params: {
+    holdGroupId: string;
+    buyerId: string;
+    organizationId: string;
+    eventId: string;
+    currency: string;
+    idempotencyKey: string;
+    feeCents: number;
+    lines: OrderLine[];
+  },
+): Promise<{ id: string; amountCents: number }> {
+  return db.transaction(async (tx) => {
+    const groupHolds = await tx
+      .select()
+      .from(holds)
+      .where(eq(holds.holdGroupId, params.holdGroupId));
+
+    const now = new Date();
+    if (
+      groupHolds.length === 0 ||
+      groupHolds.some((h) => h.status !== 'ACTIVE' || h.expiresAt <= now)
+    ) {
+      throw new HoldExpiredError(params.holdGroupId);
+    }
+
+    const faceCents = params.lines.reduce((sum, l) => sum + l.qty * l.unitPriceCents, 0);
+    const amountCents = faceCents + params.feeCents; // buyer pays face + fee
+
+    const [order] = await tx
+      .insert(orders)
+      .values({
+        holdGroupId: params.holdGroupId,
+        buyerId: params.buyerId,
+        organizationId: params.organizationId,
+        eventId: params.eventId,
+        status: 'PENDING_PAYMENT',
+        amountCents,
+        feeCents: params.feeCents,
+        currency: params.currency,
+        idempotencyKey: params.idempotencyKey,
+      })
+      .returning({ id: orders.id });
+
+    for (const line of params.lines) {
+      await tx.insert(orderItems).values({
+        orderId: order.id,
+        ticketTypeId: line.ticketTypeId,
+        qty: line.qty,
+        unitPriceCents: line.unitPriceCents,
+      });
+    }
+
+    // INV-4 — recorded on every order regardless of payment model.
+    await tx.insert(organizerEarnings).values({
+      orderId: order.id,
+      organizationId: params.organizationId,
+      grossCents: faceCents,
+      feeCents: params.feeCents,
+      netCents: faceCents, // fee charged on top; organizer keeps face value
+      currency: params.currency,
+    });
+
+    return { id: order.id, amountCents };
+  });
+}
+
+/**
+ * Phase 3 (DB portion) — RESERVED → SOLD (§7.3), driven by the Stripe webhook (HR-5).
+ * Idempotent: the status-guarded UPDATE only transitions PENDING_PAYMENT → PAID once,
+ * so duplicate/retried webhooks are safe (F5/F6). Moves inventory held → sold and marks
+ * holds converted. In production the pg-boss enqueue of issue-tickets / send-confirmation
+ * happens in THIS transaction (HR-6).
+ */
+export async function markOrderPaid(
+  db: AnyDb,
+  orderId: string,
+): Promise<{ alreadyFinalized: boolean }> {
+  return db.transaction(async (tx) => {
+    const claimed = await tx
+      .update(orders)
+      .set({ status: 'PAID' })
+      .where(and(eq(orders.id, orderId), eq(orders.status, 'PENDING_PAYMENT')))
+      .returning({ id: orders.id, holdGroupId: orders.holdGroupId });
+
+    if (claimed.length === 0) {
+      return { alreadyFinalized: true }; // already paid / not pending — idempotent no-op
+    }
+    const order = claimed[0];
+
+    const items = await tx
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId));
+
+    for (const item of items) {
+      await tx
+        .update(ticketInventory)
+        .set({
+          held: sql`${ticketInventory.held} - ${item.qty}`,
+          sold: sql`${ticketInventory.sold} + ${item.qty}`,
+        })
+        .where(eq(ticketInventory.ticketTypeId, item.ticketTypeId));
+    }
+
+    await tx
+      .update(holds)
+      .set({ status: 'CONVERTED' })
+      .where(eq(holds.holdGroupId, order.holdGroupId));
+    await tx
+      .update(holdGroups)
+      .set({ status: 'CONVERTED' })
+      .where(eq(holdGroups.id, order.holdGroupId));
+
+    return { alreadyFinalized: false };
+  });
+}
+
+/**
+ * Sweeper (§7.5) — release expired holds back to AVAILABLE.
+ * The status flip ACTIVE → EXPIRED happens in the same UPDATE that selects the rows, so
+ * each hold is released at most once even if the sweeper runs concurrently.
+ */
+export async function releaseExpiredHolds(
+  db: AnyDb,
+  now: Date = new Date(),
+): Promise<{ released: number }> {
+  return db.transaction(async (tx) => {
+    const expired = await tx
+      .update(holds)
+      .set({ status: 'EXPIRED' })
+      .where(and(eq(holds.status, 'ACTIVE'), lt(holds.expiresAt, now)))
+      .returning({ ticketTypeId: holds.ticketTypeId, qty: holds.qty });
+
+    for (const hold of expired) {
+      await tx
+        .update(ticketInventory)
+        .set({ held: sql`${ticketInventory.held} - ${hold.qty}` })
+        .where(eq(ticketInventory.ticketTypeId, hold.ticketTypeId));
+    }
+
+    return { released: expired.length };
+  });
+}
