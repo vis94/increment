@@ -191,6 +191,47 @@ forking the domain and creating lock-in.
 **Consequences.** MFA required for organizer members and platform admins; optional for
 buyers. Clerk SDK isolation is enforced by HR-7.
 
+### ADR-009: Offline-capable signed-token ticket validation
+
+**Decision.** Each issued ticket's QR encodes an **asymmetrically-signed token (Ed25519)**.
+The `fulfillment` service holds the private signing key; the door-scanner app holds only
+the **public key** and verifies authenticity **fully offline** (valid signature, event
+matches, not expired) — no network call needed to prove a ticket is genuine. Double-scan
+prevention uses server-side redemption state when online; offline scanners cache
+redemptions locally and reconcile on reconnect (**first-scan-wins**).
+
+**Signed token payload.** `{ kid, ticket_id, event_id, ticket_type_id, issued_at }`. The
+`kid` (key id) lets scanners hold multiple public keys, enabling key rotation.
+
+**Redemption / double-scan.** Columns `ticket.redeemed_at`, `redeemed_by_device`,
+`redeemed_gate`. Online scan = atomic check-and-set:
+`UPDATE ticket SET redeemed_at = now(), ... WHERE id = :id AND redeemed_at IS NULL`
+(0 rows ⇒ already redeemed ⇒ reject). Offline scan = record locally, admit, sync on
+reconnect; the server keeps the first scan and flags later duplicates for staff review
+(INV-8).
+
+**Revocation (refunds / cancellations).** Revoked tickets are added to a revocation list
+synced to scanners. **Documented tradeoff:** offline *authenticity* is always available,
+but a scanner only knows about revocations it has *synced* — a revoked-but-unsynced ticket
+could pass at a fully-offline gate. Mitigate with frequent/periodic sync near doors.
+
+**Key security.** The signing private key lives only in `fulfillment` (HR-8); scanners
+receive public keys only. Keys are per-environment and rotatable via `kid`.
+
+**Future.** Rotating/dynamic QR (SafeTix-style) is the anti-screenshot/anti-resale upgrade,
+naturally added with a buyer mobile app and the secondary-market feature.
+
+### ADR-010: Hosting — managed split, single region
+
+**Decision.** **Vercel** hosts the Next.js web app (CDN + edge SSR). The **NestJS API and
+pg-boss workers** run on a managed container platform (**Fly.io or Render**). **Postgres is
+managed** (**Neon or RDS**) — single primary writer (INV-2) with read replicas added for
+scale. **Redis is managed.** Single region (US) for v1.
+
+**Rationale.** Fast to ship, minimal ops, and each tier scales independently per §9. Honors
+the single-region/single-writer inventory constraint while serving global reads via Vercel's
+CDN and Postgres read replicas. Swappable later (e.g. to AWS) without app changes.
+
 ---
 
 ## 4. Bounded Contexts (Modules)
@@ -325,6 +366,9 @@ failure, or abandonment. Overselling almost always comes from decrementing only 
 payment time. **Never** treat "available" and "paid" as the only two states.
 
 **Seam note.** The virtual queue (future) gates `AVAILABLE → HELD`.
+
+**Hold timer.** Default **10 minutes**, configurable per event. Expired holds are released
+by the sweeper (§7.5).
 
 ---
 
@@ -478,6 +522,9 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 - **INV-7** — Every order and ticket is bound to a buyer `user` keyed by normalized email.
   A GUEST buyer can be claimed by a REGISTERED account with the same email **without losing
   order/ticket history** (merge, never duplicate). (ADR-008, §4.2)
+- **INV-8** — A ticket is redeemable **at most once**. Online redemption is an atomic
+  check-and-set; offline redemptions reconcile **first-scan-wins**, with later duplicates
+  flagged for review. (ADR-009)
 - **HR-1** — **The Stripe SDK may be called ONLY inside the `settlement` module.** No
   exceptions.
 - **HR-2** — No module reads/writes another module's tables directly. Use its public
@@ -494,19 +541,35 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 - **HR-7** — The **Clerk SDK may be called ONLY inside the `identity` module**, behind the
   `IdentityProvider` interface. Authorization decisions are always made by our RBAC (§4.1),
   never delegated to the auth provider; Clerk's Organizations feature is not used.
+- **HR-8** — The **ticket signing private key lives ONLY in the `fulfillment`
+  module/service** and is never shipped to scanners or any client. Scanner apps receive
+  **public keys only**. (ADR-009)
 
 ---
 
-## 11. Open Decisions (`OPEN` — do not invent answers)
+## 11. Deferred to Implementation (not architecturally blocking)
 
-- **QR / ticket validation format** — signed-token scheme, offline validation. Undecided.
-- **Hold timer duration** — default 10 min, configurable per event; final value TBD.
-- **Hosting / infra topology** — undecided.
+All major architecture decisions are resolved (ADR-001 … ADR-010). The following are
+intentionally left for build time — they are *detail*, not architecture, and none block
+scaffolding:
+
+- **Full permission catalog** — enumerate the concrete permission keys per context (the
+  *model* is fixed in §4.1; the *list* is filled in as features land).
+- **Concrete DB schema & migrations** — the Drizzle table definitions (the entities and
+  invariants are specified; exact columns/indexes are an implementation step).
+- **API contract specifics** — endpoint shapes / DTOs in `packages/contracts`.
+- **Notification providers** — email/SMS vendor (e.g. Resend/SendGrid, Twilio).
+- **Observability & CI/CD** — logging/metrics/tracing stack and deploy pipeline.
 
 ---
 
 ## 12. Change Log
 
+- 2026-06-10 — Added ADR-009 (offline-capable Ed25519 signed-token ticket validation with
+  server redemption state + first-scan-wins offline reconciliation) and ADR-010 (managed-
+  split hosting: Vercel + Fly/Render + managed Postgres/Redis, single region). Fixed hold
+  timer default (10 min). Added INV-8 and HR-8. Converted §11 from OPEN to deferred
+  implementation detail — all major architecture decisions now resolved.
 - 2026-06-10 — Added ADR-008 (managed auth via Clerk behind an IdentityProvider seam;
   cookie sessions for web, API tokens for native; AuthN/AuthZ separation; Clerk Orgs
   unused) and §4.2 buyer identity & guest-checkout lifecycle (GUEST→REGISTERED, email

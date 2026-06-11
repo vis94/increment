@@ -18,8 +18,11 @@ flag it.
 - **Async / queue:** pg-boss (Postgres-backed, transactional enqueue)
 - **Auth:** Clerk (authentication only; RBAC + tenancy stay in our DB)
 - **Payments:** Stripe Connect (Express)
+- **Ticket validation:** Ed25519 signed-token QR, offline-capable scanner
+- **Hosting:** Vercel (web) + Fly.io/Render (API + workers) + managed Postgres/Redis, single region
 
 ## Status
 
-Architecture phase. No application code yet — design is being recorded first so
-implementation has a complete source of truth.
+Architecture complete (ADR-001 … ADR-010); see the architecture doc's §11 for items
+deliberately deferred to implementation. No application code yet — design was recorded
+first so implementation has a complete source of truth. Ready to scaffold.
