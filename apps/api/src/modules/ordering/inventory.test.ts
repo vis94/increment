@@ -107,7 +107,8 @@ test('finalize moves held → sold and is idempotent (RESERVED → SOLD, F6)', a
 
   assert.equal(order.amountCents, 3 * PRICE + 400, 'buyer pays face + fee');
 
-  const first = await markOrderPaid(db, order.id);
+  const payment = { paymentIntentId: 'pi_test_1', amountCents: order.amountCents };
+  const first = await markOrderPaid(db, { orderId: order.id, payment });
   assert.equal(first.alreadyFinalized, false);
 
   let row = await inv(db, ttId);
@@ -115,7 +116,7 @@ test('finalize moves held → sold and is idempotent (RESERVED → SOLD, F6)', a
   assert.equal(row.held, 0, 'held released into sold');
 
   // Duplicate webhook — must be a no-op, no double decrement.
-  const second = await markOrderPaid(db, order.id);
+  const second = await markOrderPaid(db, { orderId: order.id, payment });
   assert.equal(second.alreadyFinalized, true);
   row = await inv(db, ttId);
   assert.equal(row.sold, 3, 'sold unchanged on replay');

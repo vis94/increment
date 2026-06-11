@@ -21,6 +21,10 @@ export const events = pgTable(
     endsAt: timestamp('ends_at', { withTimezone: true }),
     timezone: text('timezone'),
     currency: char('currency', { length: 3 }).notNull(), // ISO-4217, e.g. 'USD'
+    // Optional per-event fee override (ADR-002). NULL ⇒ fall back to the organization's
+    // fee config, then the platform default. Resolved server-side at order time (INV-5).
+    feeBps: integer('fee_bps'),
+    feeFlatCents: integer('fee_flat_cents'),
     ...timestamps,
   },
   (t) => [

@@ -7,7 +7,9 @@ import {
   orders,
   orderItems,
 } from '../../db/schema/ordering';
-import { organizerEarnings } from '../../db/schema/settlement';
+import { organizerEarnings, payments } from '../../db/schema/settlement';
+import { enqueueInTx } from '../../shared/queue/outbox';
+import { JOB } from '../../shared/queue/queue';
 
 // ─── Inventory & Orders — core reservation transitions (§7) ──────────────────
 // Driver-agnostic: works against any Drizzle Postgres database/transaction, so the
@@ -167,33 +169,45 @@ export async function createOrderForHoldGroup(
   });
 }
 
+export interface PaymentResult {
+  paymentIntentId: string;
+  amountCents?: number; // actuals from the provider; falls back to the order amount
+}
+
 /**
  * Phase 3 (DB portion) — RESERVED → SOLD (§7.3), driven by the Stripe webhook (HR-5).
- * Idempotent: the status-guarded UPDATE only transitions PENDING_PAYMENT → PAID once,
- * so duplicate/retried webhooks are safe (F5/F6). Moves inventory held → sold and marks
- * holds converted. In production the pg-boss enqueue of issue-tickets / send-confirmation
- * happens in THIS transaction (HR-6).
+ * Idempotent: the status-guarded UPDATE only transitions PENDING_PAYMENT → PAID once, so
+ * duplicate/retried webhooks are safe (F5/F6). In ONE transaction this:
+ *   1. claims the order (PENDING_PAYMENT → PAID),
+ *   2. moves inventory held → sold and marks the holds/group CONVERTED,
+ *   3. records the SUCCEEDED `payments` row (the money actually moved — gap 4),
+ *   4. enqueues issue-tickets + send-confirmation via the transactional outbox (HR-6),
+ * so a paid order can never be left without its inventory move, its payment record, or its
+ * follow-up work — and none of it is visible until commit.
  */
 export async function markOrderPaid(
   db: AnyDb,
-  orderId: string,
+  params: { orderId: string; payment: PaymentResult },
 ): Promise<{ alreadyFinalized: boolean }> {
+  const { orderId, payment } = params;
   return db.transaction(async (tx) => {
     const claimed = await tx
       .update(orders)
       .set({ status: 'PAID' })
       .where(and(eq(orders.id, orderId), eq(orders.status, 'PENDING_PAYMENT')))
-      .returning({ id: orders.id, holdGroupId: orders.holdGroupId });
+      .returning({
+        id: orders.id,
+        holdGroupId: orders.holdGroupId,
+        amountCents: orders.amountCents,
+        currency: orders.currency,
+      });
 
     if (claimed.length === 0) {
       return { alreadyFinalized: true }; // already paid / not pending — idempotent no-op
     }
     const order = claimed[0];
 
-    const items = await tx
-      .select()
-      .from(orderItems)
-      .where(eq(orderItems.orderId, orderId));
+    const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
 
     for (const item of items) {
       await tx
@@ -214,7 +228,61 @@ export async function markOrderPaid(
       .set({ status: 'CONVERTED' })
       .where(eq(holdGroups.id, order.holdGroupId));
 
+    // Record the charge (gap 4). onConflictDoNothing on the unique payment-intent index
+    // keeps this safe if a prior partial attempt already wrote it.
+    await tx
+      .insert(payments)
+      .values({
+        orderId,
+        provider: 'STRIPE_CONNECT',
+        providerPaymentIntentId: payment.paymentIntentId,
+        status: 'SUCCEEDED',
+        amountCents: payment.amountCents ?? order.amountCents,
+        currency: order.currency,
+      })
+      .onConflictDoNothing({ target: payments.providerPaymentIntentId });
+
+    // HR-6 — enqueued transactionally with the PAID write. Never issue tickets before this.
+    await enqueueInTx(tx, JOB.ISSUE_TICKETS, { orderId });
+    await enqueueInTx(tx, JOB.SEND_CONFIRMATION, { orderId });
+
     return { alreadyFinalized: false };
+  });
+}
+
+/**
+ * F4 — card declined (`payment_intent.payment_failed`). Order → PAYMENT_FAILED, status-guarded
+ * so it's idempotent. The hold is deliberately KEPT (not released) so the buyer can retry with
+ * another card before it expires; the sweeper reclaims it on expiry if they don't.
+ */
+export async function markOrderPaymentFailed(
+  db: AnyDb,
+  params: { orderId: string; payment: PaymentResult },
+): Promise<{ changed: boolean }> {
+  const { orderId, payment } = params;
+  return db.transaction(async (tx) => {
+    const claimed = await tx
+      .update(orders)
+      .set({ status: 'PAYMENT_FAILED' })
+      .where(and(eq(orders.id, orderId), eq(orders.status, 'PENDING_PAYMENT')))
+      .returning({ id: orders.id, amountCents: orders.amountCents, currency: orders.currency });
+
+    if (claimed.length === 0) return { changed: false };
+    const order = claimed[0];
+
+    await tx
+      .insert(payments)
+      .values({
+        orderId,
+        provider: 'STRIPE_CONNECT',
+        providerPaymentIntentId: payment.paymentIntentId,
+        status: 'FAILED',
+        amountCents: payment.amountCents ?? order.amountCents,
+        currency: order.currency,
+      })
+      .onConflictDoNothing({ target: payments.providerPaymentIntentId });
+
+    return { changed: true };
   });
 }
 

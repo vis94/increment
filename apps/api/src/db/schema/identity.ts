@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, uniqueIndex, index, primaryKey } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, uniqueIndex, index, primaryKey } from 'drizzle-orm/pg-core';
 import { timestamps } from './_helpers';
 import { userStatus, roleScope } from './enums';
 
@@ -32,6 +32,16 @@ export const organizations = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
+    // Stripe Connect (ADR-002). Set during onboarding (Phase 5 KYC); destination charges
+    // route here. charges_enabled gates whether this org may sell (gated in Phase 5).
+    stripeAccountId: text('stripe_account_id'),
+    chargesEnabled: boolean('charges_enabled').notNull().default(false),
+    payoutsEnabled: boolean('payouts_enabled').notNull().default(false),
+    // Platform fee config (ADR-002). NULL ⇒ fall back to the platform default. Fee is
+    // resolved server-side per order (INV-5), cascading event → org → platform default,
+    // so it's adjustable per customer with no code change (config, not code).
+    feeBps: integer('fee_bps'), // basis points of face value (e.g. 500 = 5%)
+    feeFlatCents: integer('fee_flat_cents'), // flat add-on per ticket
     ...timestamps,
   },
   (t) => [uniqueIndex('organizations_slug_uq').on(t.slug)],

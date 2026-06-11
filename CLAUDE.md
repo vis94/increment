@@ -135,15 +135,19 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   shared primitives, CI + import-lint, deploy config).
 - **Phase 1 — Identity, tenancy & RBAC** ✅ (Clerk seam + Fake, GUEST→REGISTERED merge,
   permission RBAC guard, org signup, role seeding).
-- **Phase 2 — Checkout saga end-to-end** ← NEXT, highest risk (ordering HTTP + idempotency,
-  `StripeConnectProvider`, transactional enqueue, webhook signature + dedup, Connect account
-  columns, true-parallel oversell test). Needs Stripe test-mode keys.
+- **Phase 2 — Checkout saga end-to-end** 🟡 core flow built (branch `phase-2-checkout-saga`):
+  ordering HTTP + idempotency interceptor, `settlement` module (`SettlementProvider` seam +
+  `StripeConnectProvider`/Fake), transactional outbox + relay (HR-6), webhook signature verify
+  + dedup (`processed_webhook_events`) + status-guarded finalize (F5/F6), `payments` row,
+  `PAYMENT_FAILED` (F4), data-driven fee (event→org→7% default), Connect columns. Real Stripe
+  `createCharge` verified live. **Pending to close:** live signed-webhook check on staging (see
+  `docs/staging-bringup.md`) + true-parallel oversell test on server Postgres (gap 5, CI).
 - **Phases 3–6** — catalog + web UI; fulfillment (tickets/QR/scan); money ops (payouts,
   reconciliation); hardening + launch gates. See the plan for exit criteria and the
   pre-launch checklist.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
-Phases 0 and 1 are unmerged feature branches.
+Phase 2 is in progress on `phase-2-checkout-saga`; Phases 0 and 1 are on `main`.
 
 ## How to work here
 

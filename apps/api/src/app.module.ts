@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { DbModule } from './db/db.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
+import { OrderingModule } from './modules/ordering/ordering.module';
 import { AuthGuard } from './modules/identity/auth.guard';
 import { PermissionsGuard } from './modules/identity/permissions.guard';
 
@@ -13,7 +14,7 @@ import { PermissionsGuard } from './modules/identity/permissions.guard';
 // session, then PermissionsGuard enforces @RequirePermissions (INV-6) within the route's
 // org scope (INV-3).
 @Module({
-  imports: [DbModule, HealthModule, IdentityModule],
+  imports: [DbModule, HealthModule, IdentityModule, OrderingModule],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },

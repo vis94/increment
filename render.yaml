@@ -27,6 +27,10 @@ services:
           property: connectionString
       - key: CLERK_SECRET_KEY
         sync: false # set the value in the Render dashboard (secret) — never in this file
+      - key: STRIPE_SECRET_KEY
+        sync: false # Phase 2 — Stripe test/live secret; set in the dashboard (HR-1: API only)
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false # Phase 2 — whsec_… from the Stripe Dashboard webhook endpoint for this URL
 
   - type: worker
     name: increment-worker

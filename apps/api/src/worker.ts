@@ -1,10 +1,13 @@
 import 'dotenv/config';
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
-import { createBoss } from './shared/queue/pg-boss.queue';
+import { createBoss, PgBossQueue } from './shared/queue/pg-boss.queue';
 import { JOB } from './shared/queue/queue';
+import { drainOutbox } from './shared/queue/outbox';
 import { createDb } from './db/client';
 import { releaseExpiredHolds } from './modules/ordering/inventory';
+
+const OUTBOX_POLL_MS = 1000; // how often the relay drains committed outbox rows into the queue
 
 // Background worker process (separate from the API). Hosts pg-boss job handlers:
 // the hold sweeper (§7.5) now, plus fulfillment + notifications as they land (Phase 4).
@@ -23,6 +26,24 @@ async function main() {
   });
   await boss.schedule(JOB.SWEEP_HOLDS, '* * * * *');
 
+  // HR-6 relay — drain the transactional outbox into the queue. Domain transactions enqueue
+  // by inserting outbox rows in-tx; this moves committed rows to pg-boss at-least-once.
+  const queue = new PgBossQueue(boss);
+  let draining = false;
+  const relay = setInterval(() => {
+    if (draining) return; // never overlap a slow drain with the next tick
+    draining = true;
+    drainOutbox(db, queue)
+      .then(({ sent }) => {
+        if (sent > 0) log.log(`Relayed ${sent} outbox job(s)`);
+      })
+      .catch((err) => log.error('outbox relay error', err as Error))
+      .finally(() => {
+        draining = false;
+      });
+  }, OUTBOX_POLL_MS);
+  relay.unref(); // don't keep the process alive on this timer alone
+
   // Phase 4 stubs — idempotent fulfillment + notifications (F11). Wired in Phase 2/4.
   await boss.work(JOB.ISSUE_TICKETS, async () => {
     log.warn('issue-tickets handler not implemented yet (Phase 4)');
@@ -35,6 +56,7 @@ async function main() {
 
   const shutdown = async () => {
     log.log('Worker shutting down');
+    clearInterval(relay);
     await boss.stop();
     process.exit(0);
   };

@@ -572,6 +572,22 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-11 — Phase 2 (Checkout saga end-to-end) — core flow: `ordering` HTTP (`POST /holds`,
+  `POST /orders`, both public for guest checkout §4.2) + a client `IdempotencyInterceptor`
+  backed by `idempotency_keys` (§7.2#1, F7). New `settlement` module: `SettlementProvider`
+  seam with `StripeConnectProvider` (destination charge + app fee; idempotency key = order id,
+  F3; the **only** Stripe importer — HR-1) and a `FakeSettlementProvider` (selected when
+  `STRIPE_SECRET_KEY` unset). Finalization is webhook-driven (HR-5): signature verified via the
+  provider, deduped via a new `processed_webhook_events` table + status-guarded UPDATE
+  (exactly-once, F5/F6); `markOrderPaid` now records the `payments` row (gap 4) and enqueues
+  `issue-tickets` + `send-confirmation` **transactionally** via a new `outbox` table + worker
+  relay (HR-6, gap 1); `PAYMENT_FAILED` keeps the hold for retry (F4). Platform fee is
+  data-driven (INV-5), cascading event → org → platform default (7%), via `fee_bps`/
+  `fee_flat_cents` on `events`/`organizations`. Stripe Connect account columns added to
+  `organizations` (gap 3). Migration `0001` (additive/expand-safe). Real Stripe `createCharge`
+  verified live in test mode; 21 tests (7 new), import-lint green. **Pending to close the
+  phase:** live signed-webhook check on staging + true-parallel oversell test on server
+  Postgres (gap 5, CI).
 - 2026-06-11 — Phase 1 (Identity, tenancy & RBAC): `identity` module with an
   `IdentityProvider` seam (Clerk impl — HR-7, the only Clerk importer — + a Fake for
   tests), GUEST→REGISTERED find-or-create/merge by normalized email (INV-7), permission

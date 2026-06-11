@@ -5,7 +5,9 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // rawBody:true preserves the exact request bytes so the Stripe webhook signature can be
+  // verified against them (HR-5) — the parsed JSON body is still available for other routes.
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.enableShutdownHooks(); // graceful drain on SIGTERM (rolling deploys)
 
   const port = Number(process.env.PORT ?? 3000);
