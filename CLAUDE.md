@@ -1,0 +1,172 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+**Increment** — a self-serve, multi-tenant **event ticketing platform** (Eventbrite-style,
+built to grow toward festival-scale onsales). This is **production software handling real
+money and PII**, with committed paying customers. Correctness and money-safety outrank speed.
+
+**`docs/architecture.md` is the canonical source of truth** — 10 ADRs, 8 invariants
+(`INV-*`), 8 hard rules (`HR-*`), the bounded contexts (§4), and the detailed checkout saga
+(§7). **Read it before changing anything.** `docs/deployment.md` covers the cloud topology.
+The full phased roadmap lives in the plan file (see "Roadmap & status" below).
+
+## Non-negotiables (do not violate — flag instead)
+
+These are enforced as invariants/hard rules in `docs/architecture.md` §10. The ones most
+easily broken by accident:
+
+- **INV-1** — Inventory is decremented at the **HELD** transition, never at payment. The DB
+  enforces this with a `CHECK (sold + held <= total)` on `ticket_inventory`. Never decrement
+  inventory at payment time.
+- **HR-1 / HR-7** — The **Stripe SDK may be imported only in `modules/settlement`**; the
+  **Clerk SDK only in `modules/identity`**. Everything else goes through the
+  `SettlementProvider` / `IdentityProvider` interfaces. CI import-lint
+  (`.dependency-cruiser.cjs`) fails the build on violations.
+- **HR-2** — No module reads/writes another module's tables. Use the module's public
+  provider or a domain event.
+- **HR-4** — Never call Stripe (or any network service) inside an open Postgres transaction.
+  Commit DB work, then make the call, then record the result.
+- **HR-5 / HR-6** — Order/payment finalization is driven by the **Stripe webhook** (never
+  the client-side confirm return), and cross-context side effects (issue tickets, send
+  email) are **enqueued transactionally** in the same tx as the state write.
+- **HR-8** — The ticket-signing private key lives only in KMS (referenced by `secret_ref`),
+  never in the DB or shipped to clients.
+- **INV-3** — Every domain row is tenant-scoped; no un-scoped queries on tenant data.
+- **INV-5** — Money is integer minor units (cents), computed server-side, never trusted
+  from the client.
+- **INV-6** — Authorization checks test **permissions** (e.g. `event:publish`), never role
+  names. Adding an organizer tier must be data-only (a role + permission rows), no code change.
+
+## Environment & toolchain gotchas
+
+- **Node is installed via Homebrew and is NOT on the default PATH.** Every shell/command
+  needs: `export PATH="/opt/homebrew/bin:$PATH"`. If `node: command not found`, this is why.
+- **Monorepo via npm workspaces.** Run scripts from the repo root (`npm run test` fans out
+  with `--workspaces --if-present`) or target one: `npm run <script> --workspace @increment/api`.
+- **`apps/api` is CommonJS on purpose** (`tsconfig.base.json` → `module: commonjs`,
+  decorators on). NestJS DI depends on emitted decorator metadata, which esbuild/tsx **drops** —
+  so the app is compiled with `nest build` (tsc), NOT run under tsx. Do **not** switch
+  `apps/api` to ESM or run the Nest app via tsx. (Tests are decorator-free and DO run via tsx.)
+- **Secrets / env:** local config goes in `apps/api/.env` (gitignored; copy from
+  `apps/api/.env.example`). Entrypoints load it via `dotenv`. `CLERK_SECRET_KEY` is set →
+  the API uses the real `ClerkIdentityProvider`; unset → it falls back to
+  `FakeIdentityProvider` (dev/tests). Production sets env in the platform secret store.
+
+## Commands
+
+Run from the repo root unless noted. (Prefix with the PATH export above.)
+
+```bash
+npm install                 # workspace install (root lockfile)
+npm run typecheck           # tsc --noEmit across workspaces
+npm test                    # all tests
+npm run build               # nest build (apps/api → dist/)
+npm run lint:imports        # dependency-cruiser — enforces HR-1/HR-7 boundaries
+
+# in apps/api:
+npm run start:dev           # nest start --watch (dev API)
+npm run start               # node dist/main.js (after build)
+npm run start:worker        # node dist/worker.js (pg-boss worker: sweeper etc.)
+npm run db:generate         # generate a Drizzle migration after editing schema
+npm run db:migrate          # apply migrations locally (drizzle-kit)
+npm run migrate             # prod migration runner: node dist/db/migrate.js
+npm run seed                # seed RBAC roles/permissions (node dist/db/seed.js)
+
+# run a single test file:
+node --import tsx --test src/modules/ordering/inventory.test.ts
+# filter by test name:
+node --import tsx --test --test-name-pattern "oversell" src/modules/ordering/inventory.test.ts
+```
+
+**Tests run against PGlite** (in-process Postgres/WASM) with the real migrations applied —
+no DB server needed. A true-parallel concurrency test (proving INV-1 under load) belongs in
+CI against a server Postgres (Phase 2); PGlite is single-connection.
+
+## Architecture (big picture)
+
+- **Modular monolith** (ADR-001), one Postgres, scaled horizontally — *not* microservices.
+  Each **bounded context is a NestJS module** under `apps/api/src/modules/*`:
+  `identity` (auth + tenancy + RBAC), `catalog` (events/ticket types), `ordering`
+  (inventory + the checkout saga — the contention-critical core, never split out),
+  `settlement` (Stripe/payments/payouts), `fulfillment` (signed-QR tickets + door scan),
+  `notifications`, `discovery`. The boundary rule (HR-2) is enforced by import-lint.
+- **The checkout saga (`docs/architecture.md` §7) is the heart.** Reservation lifecycle:
+  `AVAILABLE → HELD (10-min timer) → RESERVED (payment in flight) → SOLD`, with auto-release
+  of expired/abandoned holds via the pg-boss sweeper. The current logic lives in
+  `apps/api/src/modules/ordering/inventory.ts` (hold / order / `markOrderPaid` / sweeper) and
+  is the reference for how transactions, idempotency, and held→sold finalization work.
+- **Swappable seams (keep them clean — they're how this scales without rewrites):**
+  - `SettlementProvider` — Stripe Connect now; Merchant-of-Record later (ADR-002). Every
+    order writes an `organizer_earnings` row (INV-4) regardless of model.
+  - `IdentityProvider` — Clerk now; the app's RBAC/tenancy stay in our DB (we do NOT use
+    Clerk Organizations — HR-7).
+  - `Queue` (`shared/queue/queue.ts`) — pg-boss now; BullMQ/Redis for high-throughput fan-out
+    later (ADR-006).
+  - Inventory strategy — Postgres row-locking now; Redis atomic-decrement for hot events
+    later (ADR-003). Festival-scale onsales are reached by adding a waiting room + Redis
+    inventory behind these seams, not by rewriting.
+- **Data layer:** Drizzle (SQL-first — chosen for precise control over the inventory
+  atomic-update/locking), schema in `apps/api/src/db/schema/*.ts` (one file per context),
+  migrations in `apps/api/src/db/migrations/`. Conventions: UUID PKs, `timestamptz`,
+  integer cents, Postgres enums for status sets, DB CHECK constraints to enforce invariants.
+
+## Repo layout
+
+```
+apps/api/          NestJS modular monolith + Drizzle (the backend; built so far)
+  src/modules/*    one folder per bounded context
+  src/db/          schema, migrations, client, migrate, seed
+  src/shared/      Money, errors, Queue interface
+apps/web/          Next.js (buyer + organizer UI) — Phase 3, not built yet
+packages/contracts shared DTOs/types — planned
+docs/              architecture.md (source of truth), deployment.md
+```
+
+## Roadmap & status
+
+Build is sequenced into phases (riskiest correctness work — payments + inventory + webhooks
+— proven early). Full roadmap in the plan file at
+`~/.claude/plans/just-to-confirm-is-kind-koala.md`.
+
+- **Phase 0 — Foundations** ✅ (monorepo, NestJS skeleton, `/healthz` + `/readyz`, worker,
+  shared primitives, CI + import-lint, deploy config).
+- **Phase 1 — Identity, tenancy & RBAC** ✅ (Clerk seam + Fake, GUEST→REGISTERED merge,
+  permission RBAC guard, org signup, role seeding).
+- **Phase 2 — Checkout saga end-to-end** ← NEXT, highest risk (ordering HTTP + idempotency,
+  `StripeConnectProvider`, transactional enqueue, webhook signature + dedup, Connect account
+  columns, true-parallel oversell test). Needs Stripe test-mode keys.
+- **Phases 3–6** — catalog + web UI; fulfillment (tickets/QR/scan); money ops (payouts,
+  reconciliation); hardening + launch gates. See the plan for exit criteria and the
+  pre-launch checklist.
+
+Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
+Phases 0 and 1 are unmerged feature branches.
+
+## How to work here
+
+- **Verify before committing:** `npm run typecheck`, `npm test`, and `npm run lint:imports`
+  must all be green. For risky changes, boot the app (`node dist/main.js` → curl `/healthz`)
+  or run the relevant integration test.
+- **Schema changes:** edit `src/db/schema/*.ts` → `npm run db:generate` → commit the
+  generated migration. Production migrations follow **expand/contract** (backward-compatible
+  so a rollout/rollback never breaks the running app).
+- **When you land a phase or a notable decision**, append a dated entry to the
+  `docs/architecture.md` change log (§12), and update this file's "Roadmap & status".
+- **Commits:** branch off the default branch (or the prior phase branch); end commit messages
+  with `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`. Commit/push only when asked.
+- **External accounts gate some verification, not development.** Clerk secret key is set
+  (auth works live). Still pending the user: **Stripe** test keys (Phase 2), cloud accounts
+  (Render/Vercel/managed Postgres — Phase 0 deploy), **KMS** for ticket signing (Phase 4).
+  Until provided, build behind the interfaces and verify with the Fake/PGlite paths.
+
+## Don'ts (project-specific)
+
+- Don't introduce microservices, multi-region inventory writes, or a Clerk/Stripe call
+  outside its module.
+- Don't build Merchant-of-Record machinery (ledger, payouts engine, custom KYC) yet (HR-3) —
+  only the `SettlementProvider` interface + the Connect adapter + the earnings record.
+- Don't add features without the auth + RBAC + tenant guard on the endpoint.
+- Don't invent answers for items marked `OPEN`/deferred in `docs/architecture.md` §11.
