@@ -5,7 +5,7 @@ import { createBoss, PgBossQueue } from './shared/queue/pg-boss.queue';
 import { JOB } from './shared/queue/queue';
 import { drainOutbox } from './shared/queue/outbox';
 import { createDb } from './db/client';
-import { releaseExpiredHolds } from './modules/ordering/inventory';
+import { releaseExpiredHolds, releaseAbandonedReservations } from './modules/ordering/inventory';
 
 const OUTBOX_POLL_MS = 1000; // how often the relay drains committed outbox rows into the queue
 
@@ -26,12 +26,20 @@ async function main() {
     await boss.createQueue(name);
   }
 
-  // §7.5 — release expired holds back to AVAILABLE, every minute.
+  // §7.5 — release expired (still-ACTIVE) holds back to AVAILABLE, every minute.
   await boss.work(JOB.SWEEP_HOLDS, async () => {
     const { released } = await releaseExpiredHolds(db);
     if (released > 0) log.log(`Released ${released} expired hold(s)`);
   });
   await boss.schedule(JOB.SWEEP_HOLDS, '* * * * *');
+
+  // §6 — reclaim RESERVED holds whose payment window lapsed without the order being PAID
+  // (abandoned / failed checkout), returning inventory to AVAILABLE. Every minute.
+  await boss.work(JOB.SWEEP_RESERVATIONS, async () => {
+    const { released } = await releaseAbandonedReservations(db);
+    if (released > 0) log.log(`Reclaimed ${released} abandoned reservation(s)`);
+  });
+  await boss.schedule(JOB.SWEEP_RESERVATIONS, '* * * * *');
 
   // HR-6 relay — drain the transactional outbox into the queue. Domain transactions enqueue
   // by inserting outbox rows in-tx; this moves committed rows to pg-boss at-least-once.

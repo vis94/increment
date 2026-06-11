@@ -15,6 +15,13 @@
       "when": 1781209177833,
       "tag": "0001_graceful_mac_gargan",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1781217743661,
+      "tag": "0002_odd_stone_men",
+      "breakpoints": true
     }
   ]
 }

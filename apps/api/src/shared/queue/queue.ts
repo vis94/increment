@@ -5,6 +5,7 @@ export const JOB = {
   ISSUE_TICKETS: 'issue-tickets',
   SEND_CONFIRMATION: 'send-confirmation',
   SWEEP_HOLDS: 'sweep-holds',
+  SWEEP_RESERVATIONS: 'sweep-reservations',
 } as const;
 
 export type JobName = (typeof JOB)[keyof typeof JOB];
