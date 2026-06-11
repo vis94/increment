@@ -19,6 +19,13 @@ async function main() {
   boss.on('error', (err) => log.error('pg-boss error', err as Error));
   await boss.start();
 
+  // pg-boss v10 requires each queue to exist before work/schedule/send (older versions
+  // auto-created them; the schedule table has an FK to queue(name)). createQueue is
+  // idempotent, so this is safe on every boot.
+  for (const name of Object.values(JOB)) {
+    await boss.createQueue(name);
+  }
+
   // §7.5 — release expired holds back to AVAILABLE, every minute.
   await boss.work(JOB.SWEEP_HOLDS, async () => {
     const { released } = await releaseExpiredHolds(db);
