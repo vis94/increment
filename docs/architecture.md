@@ -164,8 +164,32 @@ scattered `if (role === 'ORGANIZER')` checks. (See §4.1 for the model.)
 
 **Consequences.** A permission catalog (typed constants) lives in code; the role→permission
 mapping is data (seeded, expandable). v1 seeds only the roles it needs; new tiers are added
-as data. Authentication *mechanism* remains `OPEN` (§11) — this ADR covers authorization
-only.
+as data. This ADR covers authorization; authentication is ADR-008.
+
+### ADR-008: Managed authentication via Clerk, behind a swappable IdentityProvider seam
+
+**Decision.** Use **Clerk** as the managed authentication provider for all human logins
+(registered buyers, organizer members, platform admins). Clerk handles credentials, MFA,
+social, passwordless (magic-link/OTP), and login bot defense. **Authorization stays in our
+RBAC (§4.1)** — Clerk only authenticates; we resolve permissions ourselves. Clerk is
+accessed **only inside the `identity` module**, behind an internal `IdentityProvider`
+interface, so it is swappable (same pattern as Stripe in `settlement`).
+
+**Sessions.** The web app uses Clerk-issued, server-validated sessions delivered as
+**httpOnly, Secure, SameSite cookies** — revocable on demand. Native clients (the future
+door-scanner) and any public API use **API access tokens / OAuth**, not cookies. (We chose
+cookies over JWT-in-localStorage primarily for instant revocation on a money-handling app.)
+
+**Identity mapping.** Our `user` row carries `external_auth_id` referencing the Clerk
+identity (nullable for guests — §4.2). On first authenticated login we find-or-create the
+`user` and resolve memberships/roles ourselves.
+
+**Do NOT use Clerk Organizations.** Our `organization` / `organization_membership` tables
+are the source of truth for tenancy and RBAC. Clerk's org feature is unused, to avoid
+forking the domain and creating lock-in.
+
+**Consequences.** MFA required for organizer members and platform admins; optional for
+buyers. Clerk SDK isolation is enforced by HR-7.
 
 ---
 
@@ -226,6 +250,28 @@ Notes:
   axis and explicitly out of scope for now; if added later they live as entitlements on
   `organization`, not as roles.
 
+### 4.2 Buyer identity & guest checkout
+
+Buyers can purchase **without creating an account** (guest checkout), then optionally claim
+a real account later. This is the highest-conversion path for ticketing and is built in
+from the start.
+
+- A `user` row represents any person; a buyer has **no** `organization_membership`.
+- Buyer lifecycle state:
+  - **GUEST** — created at checkout from a captured email; `external_auth_id` is null.
+  - **REGISTERED** — linked to a Clerk identity (`external_auth_id` set), via passwordless
+    or social login.
+- **Email is the buyer anchor.** At checkout we **find-or-create** a buyer `user` by
+  normalized email; the order references that `user`. Tickets are delivered to that email
+  regardless of registration state.
+- **Claiming / merge:** when someone authenticates via Clerk with an email matching an
+  existing GUEST `user`, we link `external_auth_id` to that same `user` (merge), preserving
+  all prior orders and tickets (INV-7). The passwordless flow doubles as email verification
+  at that point.
+- **Tradeoff noted:** a guest email is captured but not necessarily verified at purchase
+  time (deliberate, to minimize friction). Deliverability and later claiming rely on it;
+  dedup/merge is on normalized email.
+
 ---
 
 ## 5. Repository Layout (concrete)
@@ -238,7 +284,7 @@ isolation intact.
   /api            # NestJS modular monolith
     /src
       /modules
-        /identity        # Identity & Orgs context
+        /identity        # Identity & Orgs context — ONLY module importing the Clerk SDK
         /catalog         # Catalog context
         /ordering        # Inventory & Orders context (holds, orders, state machine)
         /settlement      # Payments & Payouts — ONLY module importing the Stripe SDK
@@ -327,6 +373,9 @@ organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents )
 
 **Phase 2 — Create order + PaymentIntent (`HELD → RESERVED`).**
 - Validate the hold group is still live (not expired). If expired → reject; re-hold.
+- **Resolve the buyer:** use the authenticated `user`, or for guest checkout
+  find-or-create a buyer `user` by normalized email (§4.2). The order references this
+  `buyer_id`.
 - Insert `order` (status `PENDING_PAYMENT`) in a transaction. **Compute all amounts
   server-side** (never trust client amounts). Write `organizer_earnings` (INV-4). Commit.
 - **Outside any DB transaction** (HR-4), call Stripe to create a PaymentIntent —
@@ -426,6 +475,9 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 - **INV-6** — Authorization checks test **permissions** (e.g. `event:publish`), never
   hardcoded role names. Roles are data; adding an organizer tier must require no code
   change. (ADR-007, §4.1)
+- **INV-7** — Every order and ticket is bound to a buyer `user` keyed by normalized email.
+  A GUEST buyer can be claimed by a REGISTERED account with the same email **without losing
+  order/ticket history** (merge, never duplicate). (ADR-008, §4.2)
 - **HR-1** — **The Stripe SDK may be called ONLY inside the `settlement` module.** No
   exceptions.
 - **HR-2** — No module reads/writes another module's tables directly. Use its public
@@ -439,13 +491,14 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 - **HR-6** — Cross-context side effects after a state transition (issue tickets, send
   email, etc.) are **enqueued transactionally** (in the same tx as the state write) via
   the queue, never fired inline. Jobs must be idempotent and safe to retry.
+- **HR-7** — The **Clerk SDK may be called ONLY inside the `identity` module**, behind the
+  `IdentityProvider` interface. Authorization decisions are always made by our RBAC (§4.1),
+  never delegated to the auth provider; Clerk's Organizations feature is not used.
 
 ---
 
 ## 11. Open Decisions (`OPEN` — do not invent answers)
 
-- **Authentication mechanism** — session vs token, buyer vs organizer login, SSO.
-  Undecided. (Authorization/RBAC is decided — ADR-007 / §4.1.)
 - **QR / ticket validation format** — signed-token scheme, offline validation. Undecided.
 - **Hold timer duration** — default 10 min, configurable per event; final value TBD.
 - **Hosting / infra topology** — undecided.
@@ -454,6 +507,11 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 
 ## 12. Change Log
 
+- 2026-06-10 — Added ADR-008 (managed auth via Clerk behind an IdentityProvider seam;
+  cookie sessions for web, API tokens for native; AuthN/AuthZ separation; Clerk Orgs
+  unused) and §4.2 buyer identity & guest-checkout lifecycle (GUEST→REGISTERED, email
+  anchor, claim/merge). Wired buyer resolution into the saga. Added INV-7 and HR-7.
+  Removed authentication from OPEN.
 - 2026-06-10 — Added ADR-007 (permission-based RBAC, org-scoped roles) and §4.1
   authorization model (actor scopes, data model, v1-vs-later role seeding). Added INV-6
   (check permissions, not role names). Split OPEN auth into decided authorization vs. open

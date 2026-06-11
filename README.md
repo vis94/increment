@@ -16,6 +16,7 @@ flag it.
 - **Frontend:** Next.js (React)
 - **Database:** PostgreSQL via Drizzle (SQL-first ORM)
 - **Async / queue:** pg-boss (Postgres-backed, transactional enqueue)
+- **Auth:** Clerk (authentication only; RBAC + tenancy stay in our DB)
 - **Payments:** Stripe Connect (Express)
 
 ## Status
