@@ -50,6 +50,15 @@ export const payments = pgTable(
   ],
 );
 
+// Stripe webhook idempotency (§7.2 #3, F6). Every processed Stripe event id is recorded
+// here inside the SAME transaction that applies its effect, so a duplicate/retried
+// delivery is a no-op — the insert collides on the PK and the handler short-circuits.
+export const processedWebhookEvents = pgTable('processed_webhook_events', {
+  eventId: text('event_id').primaryKey(), // Stripe event id (evt_...)
+  type: text('type').notNull(), // e.g. 'payment_intent.succeeded'
+  ...timestamps,
+});
+
 // A refund against a payment (F10). reason captured for dispute/audit trails.
 export const refunds = pgTable(
   'refunds',

@@ -13,7 +13,10 @@ export const ticketTypeStatus = pgEnum('ticket_type_status', ['ACTIVE', 'HIDDEN'
 
 // Ordering (§7) — reservation lifecycle
 export const holdGroupStatus = pgEnum('hold_group_status', ['ACTIVE', 'CONVERTED', 'EXPIRED']);
-export const holdStatus = pgEnum('hold_status', ['ACTIVE', 'CONVERTED', 'EXPIRED', 'RELEASED']);
+// RESERVED = payment in flight (§6). A hold is flipped ACTIVE → RESERVED at order creation so
+// the sweeper (which only releases ACTIVE) cannot pull inventory out from under an in-flight
+// payment; abandoned RESERVED holds are reclaimed separately once the payment window lapses.
+export const holdStatus = pgEnum('hold_status', ['ACTIVE', 'RESERVED', 'CONVERTED', 'EXPIRED', 'RELEASED']);
 export const orderStatus = pgEnum('order_status', [
   'PENDING_PAYMENT',
   'PAID',

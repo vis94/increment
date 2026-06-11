@@ -430,7 +430,10 @@ organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents )
   find-or-create a buyer `user` by normalized email (§4.2). The order references this
   `buyer_id`.
 - Insert `order` (status `PENDING_PAYMENT`) in a transaction. **Compute all amounts
-  server-side** (never trust client amounts). Write `organizer_earnings` (INV-4). Commit.
+  server-side** (never trust client amounts). Write `organizer_earnings` (INV-4). **Flip the
+  group's holds `ACTIVE → RESERVED` and extend their timer to the payment window (~20 min,
+  longer than the 10-min HELD timer)** so the expiry sweeper (§7.5, ACTIVE-only) cannot
+  release inventory while payment is in flight. Commit.
 - **Outside any DB transaction** (HR-4), call Stripe to create a PaymentIntent —
   destination charge: `application_fee_amount` = platform fee, `transfer_data.destination`
   = organizer's connected account; idempotency key = order id. Store `payment_intent_id`
@@ -444,6 +447,11 @@ organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents )
   (`held = held - qty`, `sold = sold + qty`) and set order `PAID` (guarded by
   `WHERE status='PENDING_PAYMENT'`) → **and, in the same transaction, enqueue the
   `issue-tickets` and `send-confirmation` jobs via pg-boss** → commit.
+- Finalize is driven off each hold's status: **still `RESERVED`** → move `held → sold`;
+  **already released** (rare — the payment window lapsed and the reservation sweeper ran
+  first) → **re-acquire from `available`** (oversell-proof), and if none remains throw
+  `InventoryUnavailableError` to roll the tx back (Stripe re-delivers; F5
+  reconciliation/refund resolves it). **Never oversell.**
 - The enqueued jobs run in the worker: Fulfillment issues tickets/QR (idempotently),
   Notifications sends confirmation. Because enqueue is transactional with the `PAID`
   write (HR-6), a paid order can never be left without its follow-up work, and no job
@@ -454,23 +462,30 @@ organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents )
 | # | Scenario | Required handling |
 |---|---|---|
 | F1 | Insufficient inventory at hold | Atomic conditional update affects 0 rows → abort tx → `409`. Nothing held. |
-| F2 | Hold expires before payment | Sweeper releases (`held -= qty`). Paying an expired hold is rejected; re-hold (may be sold out). |
+| F2 | Hold expires before payment starts | Expiry sweeper releases the still-`ACTIVE` hold (`held -= qty`); paying an expired hold is rejected, re-hold (may be sold out). Once an order is created the holds are `RESERVED` with an extended timer, so the expiry sweeper skips them — they're reclaimed only by the reservation sweeper after the payment window (§7.5). |
 | F3 | PaymentIntent create times out / client retries | Stripe idempotency key (order id) returns same intent — no double charge. |
 | F4 | Card declined (`payment_intent.payment_failed`) | Order → `PAYMENT_FAILED`. **Keep the hold until expiry** so buyer can retry another card. |
-| F5 | **Charge succeeds at Stripe but our DB commit fails** | Stripe retries the webhook (up to ~3 days). Idempotent handler completes `held→sold` + fulfillment on retry. Reconciliation alert if a succeeded PI has no `PAID` order past a threshold. |
+| F5 | **Charge succeeds at Stripe but our DB commit fails** | Stripe retries the webhook (up to ~3 days). Idempotent handler completes `held→sold` + fulfillment on retry. If the reserved hold was already released first, finalize **re-acquires from `available`** or, if sold out, throws `InventoryUnavailableError` to roll back (retry → reconcile/refund) — never oversell. Reconciliation alert if a succeeded PI has no `PAID` order past a threshold. |
 | F6 | Duplicate / retried webhooks | Processed-event-id table + status-guarded `UPDATE` make the transition exactly-once. |
 | F7 | Double-submit checkout | Client idempotency key → one order per hold group. |
-| F8 | Buyer abandons after hold | Hold expires → swept → inventory returns to available. |
+| F8 | Buyer abandons after hold / mid-payment | Still `ACTIVE` → expiry sweeper releases it. `RESERVED` (started payment, never paid) → reservation sweeper reclaims it after the payment window. Either way inventory returns to available. |
 | F9 | Oversell race | Impossible: atomic conditional update serializes concurrent holds on the row. |
 | F10 | Refund / event cancellation | `settlement.refund` → Stripe refund (reverses fee + transfer). On `charge.refunded` webhook, update order/earnings; return inventory to available **only** per policy (e.g. cancellation), not for a normal post-event refund. |
 | F11 | Ticket issuance partially fails | Order stays `PAID`. Fulfillment is event-driven, idempotent (one ticket per line unit), and retried by the worker. |
 
-### 7.5 Sweeper
+### 7.5 Sweepers
 
-A scheduled pg-boss job releases expired holds: for `hold` rows where
-`expires_at < now()` and `status='ACTIVE'`, decrement `ticket_inventory.held` and mark
-the hold `EXPIRED`, each in a guarded transaction so a hold can be released at most once
-(and never if it already converted to an order that was paid).
+Two scheduled pg-boss jobs return abandoned inventory to `available`, each releasing a hold
+at most once via a status-guarded `UPDATE` (so a hold under an in-flight or completed payment
+is never released):
+
+- **`sweep-holds`** — expired **HELD** holds: for `hold` rows with `status='ACTIVE'` and
+  `expires_at < now()`, mark `EXPIRED` and decrement `ticket_inventory.held`. Skips
+  `RESERVED` holds (an order's payment is in flight on them).
+- **`sweep-reservations`** — abandoned **RESERVED** holds: for `hold` rows with
+  `status='RESERVED'` and `expires_at < now()` whose order never reached `PAID` (a not-`PAID`
+  `EXISTS` guard), mark `EXPIRED` and decrement `held`. Reclaims inventory from checkouts that
+  started payment but failed or were abandoned past the payment window.
 
 ---
 
@@ -572,6 +587,37 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-11 — Phase 2 hardening — implemented the §6 **RESERVED** hold state (it was specced
+  but missing in code). Previously a hold backing a `PENDING_PAYMENT` order stayed `ACTIVE`
+  with its original 10-min timer, so the sweeper could release it mid-payment; a later
+  `payment_intent.succeeded` then ran `held -= qty` on released inventory, violating the
+  no-oversell CHECK and wedging the webhook (buyer charged, order never finalized). Fix:
+  `hold_status` gains `RESERVED`; `createOrderForHoldGroup` flips the group's holds
+  `ACTIVE → RESERVED` and extends the timer to a 20-min payment window, so the §7.5 sweeper
+  (ACTIVE-only) skips them (F2). A companion sweeper `releaseAbandonedReservations` reclaims
+  `RESERVED` holds whose window lapsed without the order reaching `PAID` (abandoned/failed
+  checkout), race-safe via a `RESERVED → EXPIRED` status guard + not-`PAID` EXISTS; wired as
+  `sweep-reservations`. Defense-in-depth (F5): `markOrderPaid` now finalizes off each hold's
+  status — still-reserved → `held → sold`; already-released → re-acquire from availability
+  (oversell-proof), else throw `InventoryUnavailableError` to roll back (Stripe re-delivers →
+  reconciliation/refund) rather than oversell. Migration `0002` (additive enum value). 5 new
+  tests (26 total); typecheck + import-lint green.
+- 2026-06-11 — Phase 2 (Checkout saga end-to-end) — core flow: `ordering` HTTP (`POST /holds`,
+  `POST /orders`, both public for guest checkout §4.2) + a client `IdempotencyInterceptor`
+  backed by `idempotency_keys` (§7.2#1, F7). New `settlement` module: `SettlementProvider`
+  seam with `StripeConnectProvider` (destination charge + app fee; idempotency key = order id,
+  F3; the **only** Stripe importer — HR-1) and a `FakeSettlementProvider` (selected when
+  `STRIPE_SECRET_KEY` unset). Finalization is webhook-driven (HR-5): signature verified via the
+  provider, deduped via a new `processed_webhook_events` table + status-guarded UPDATE
+  (exactly-once, F5/F6); `markOrderPaid` now records the `payments` row (gap 4) and enqueues
+  `issue-tickets` + `send-confirmation` **transactionally** via a new `outbox` table + worker
+  relay (HR-6, gap 1); `PAYMENT_FAILED` keeps the hold for retry (F4). Platform fee is
+  data-driven (INV-5), cascading event → org → platform default (7%), via `fee_bps`/
+  `fee_flat_cents` on `events`/`organizations`. Stripe Connect account columns added to
+  `organizations` (gap 3). Migration `0001` (additive/expand-safe). Real Stripe `createCharge`
+  verified live in test mode; 21 tests (7 new), import-lint green. **Pending to close the
+  phase:** live signed-webhook check on staging + true-parallel oversell test on server
+  Postgres (gap 5, CI).
 - 2026-06-11 — Phase 1 (Identity, tenancy & RBAC): `identity` module with an
   `IdentityProvider` seam (Clerk impl — HR-7, the only Clerk importer — + a Fake for
   tests), GUEST→REGISTERED find-or-create/merge by normalized email (INV-7), permission

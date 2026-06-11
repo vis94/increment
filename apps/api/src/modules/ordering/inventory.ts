@@ -7,7 +7,9 @@ import {
   orders,
   orderItems,
 } from '../../db/schema/ordering';
-import { organizerEarnings } from '../../db/schema/settlement';
+import { organizerEarnings, payments } from '../../db/schema/settlement';
+import { enqueueInTx } from '../../shared/queue/outbox';
+import { JOB } from '../../shared/queue/queue';
 
 // ─── Inventory & Orders — core reservation transitions (§7) ──────────────────
 // Driver-agnostic: works against any Drizzle Postgres database/transaction, so the
@@ -19,10 +21,30 @@ type AnyDb = PgDatabase<any, any, any>;
 
 const DEFAULT_HOLD_TTL_MS = 10 * 60 * 1000; // 10 minutes (§6, configurable per event)
 
+// §6 RESERVED — the payment-in-flight window. Deliberately longer than the HELD timer so a
+// buyer entering card details and the Stripe webhook round-trip cannot have their hold swept
+// out from under an in-flight payment. Abandoned reservations are reclaimed by
+// releaseAbandonedReservations once this lapses.
+const RESERVED_TTL_MS = 20 * 60 * 1000; // 20 minutes
+
 export class InsufficientInventoryError extends Error {
   constructor(public readonly ticketTypeId: string) {
     super(`Insufficient inventory for ticket type ${ticketTypeId}`);
     this.name = 'InsufficientInventoryError';
+  }
+}
+
+// A paid order whose reserved inventory was already released (e.g. the webhook arrived after
+// the payment window lapsed and the reclaim sweeper ran) and can no longer be re-acquired —
+// the event is now genuinely sold out. Thrown from markOrderPaid so the webhook tx rolls back
+// (Stripe re-delivers) and the F5 reconciliation/refund path resolves it; we NEVER oversell.
+export class InventoryUnavailableError extends Error {
+  constructor(
+    public readonly orderId: string,
+    public readonly ticketTypeId: string,
+  ) {
+    super(`Inventory no longer available to finalize paid order ${orderId} (ticket type ${ticketTypeId})`);
+    this.name = 'InventoryUnavailableError';
   }
 }
 
@@ -91,10 +113,12 @@ export interface OrderLine extends HoldLine {
 }
 
 /**
- * Phase 2 (DB portion) — create the order while still HELD (§7.3).
+ * Phase 2 (DB portion) — HELD → RESERVED (§6, §7.3).
  * Validates the hold group is live, computes amounts SERVER-SIDE (INV-5), writes the
- * order + line items + organizer_earnings (INV-4). The Stripe PaymentIntent is created
- * AFTER this commits, in the settlement module (HR-4) — not here.
+ * order + line items + organizer_earnings (INV-4), and flips the group's holds to RESERVED
+ * (extending the timer to the payment window) so the sweeper can't release the inventory
+ * while payment is in flight. The Stripe PaymentIntent is created AFTER this commits, in the
+ * settlement module (HR-4) — not here.
  *
  * Fee model (ADR-002 example): platform fee is charged ON TOP of face value — the buyer
  * pays face + fee, the organizer's net is the face value.
@@ -163,46 +187,98 @@ export async function createOrderForHoldGroup(
       currency: params.currency,
     });
 
+    // §6 HELD → RESERVED. The sweeper (releaseExpiredHolds) only releases ACTIVE holds, so
+    // flipping to RESERVED — and extending the timer to the payment window — stops an
+    // in-flight payment's inventory from being swept (which would otherwise wedge the webhook
+    // finalize on the no-oversell CHECK). releaseAbandonedReservations reclaims it later if
+    // the payment never completes.
+    await tx
+      .update(holds)
+      .set({ status: 'RESERVED', expiresAt: new Date(now.getTime() + RESERVED_TTL_MS) })
+      .where(eq(holds.holdGroupId, params.holdGroupId));
+
     return { id: order.id, amountCents };
   });
 }
 
+export interface PaymentResult {
+  paymentIntentId: string;
+  amountCents?: number; // actuals from the provider; falls back to the order amount
+}
+
 /**
  * Phase 3 (DB portion) — RESERVED → SOLD (§7.3), driven by the Stripe webhook (HR-5).
- * Idempotent: the status-guarded UPDATE only transitions PENDING_PAYMENT → PAID once,
- * so duplicate/retried webhooks are safe (F5/F6). Moves inventory held → sold and marks
- * holds converted. In production the pg-boss enqueue of issue-tickets / send-confirmation
- * happens in THIS transaction (HR-6).
+ * Idempotent: the status-guarded UPDATE only transitions PENDING_PAYMENT → PAID once, so
+ * duplicate/retried webhooks are safe (F5/F6). In ONE transaction this:
+ *   1. claims the order (PENDING_PAYMENT → PAID),
+ *   2. moves inventory held → sold and marks the holds/group CONVERTED,
+ *   3. records the SUCCEEDED `payments` row (the money actually moved — gap 4),
+ *   4. enqueues issue-tickets + send-confirmation via the transactional outbox (HR-6),
+ * so a paid order can never be left without its inventory move, its payment record, or its
+ * follow-up work — and none of it is visible until commit.
  */
 export async function markOrderPaid(
   db: AnyDb,
-  orderId: string,
+  params: { orderId: string; payment: PaymentResult },
 ): Promise<{ alreadyFinalized: boolean }> {
+  const { orderId, payment } = params;
   return db.transaction(async (tx) => {
     const claimed = await tx
       .update(orders)
       .set({ status: 'PAID' })
       .where(and(eq(orders.id, orderId), eq(orders.status, 'PENDING_PAYMENT')))
-      .returning({ id: orders.id, holdGroupId: orders.holdGroupId });
+      .returning({
+        id: orders.id,
+        holdGroupId: orders.holdGroupId,
+        amountCents: orders.amountCents,
+        currency: orders.currency,
+      });
 
     if (claimed.length === 0) {
       return { alreadyFinalized: true }; // already paid / not pending — idempotent no-op
     }
     const order = claimed[0];
 
-    const items = await tx
-      .select()
-      .from(orderItems)
-      .where(eq(orderItems.orderId, orderId));
+    // Finalize off the HOLDS (which carry the reservation status), not the order items, so we
+    // can tell whether each line's inventory is still reserved or was already released.
+    const groupHolds = await tx
+      .select({ ticketTypeId: holds.ticketTypeId, qty: holds.qty, status: holds.status })
+      .from(holds)
+      .where(eq(holds.holdGroupId, order.holdGroupId));
 
-    for (const item of items) {
-      await tx
-        .update(ticketInventory)
-        .set({
-          held: sql`${ticketInventory.held} - ${item.qty}`,
-          sold: sql`${ticketInventory.sold} + ${item.qty}`,
-        })
-        .where(eq(ticketInventory.ticketTypeId, item.ticketTypeId));
+    for (const h of groupHolds) {
+      if (h.status === 'RESERVED' || h.status === 'ACTIVE') {
+        // Normal path — the reservation still holds the inventory; convert held → sold.
+        await tx
+          .update(ticketInventory)
+          .set({
+            held: sql`${ticketInventory.held} - ${h.qty}`,
+            sold: sql`${ticketInventory.sold} + ${h.qty}`,
+          })
+          .where(eq(ticketInventory.ticketTypeId, h.ticketTypeId));
+      } else {
+        // Backstop (F5): the reservation was already released — e.g. the webhook was delayed
+        // past the payment window and releaseAbandonedReservations ran. Blindly doing
+        // `held -= qty` here would drive held negative and violate the CHECK, wedging the
+        // webhook forever. Re-acquire from current availability instead; the guard keeps this
+        // oversell-proof (0 rows ⇒ genuinely sold out).
+        const reacquired = await tx
+          .update(ticketInventory)
+          .set({ sold: sql`${ticketInventory.sold} + ${h.qty}` })
+          .where(
+            and(
+              eq(ticketInventory.ticketTypeId, h.ticketTypeId),
+              sql`${ticketInventory.total} - ${ticketInventory.sold} - ${ticketInventory.held} >= ${h.qty}`,
+            ),
+          )
+          .returning({ ticketTypeId: ticketInventory.ticketTypeId });
+
+        if (reacquired.length === 0) {
+          // Buyer paid but we can no longer fulfill. Roll back so Stripe re-delivers and the
+          // F5 reconciliation/refund path (Phase 5) resolves it — never silently oversell.
+          throw new InventoryUnavailableError(orderId, h.ticketTypeId);
+        }
+      }
     }
 
     await tx
@@ -214,7 +290,62 @@ export async function markOrderPaid(
       .set({ status: 'CONVERTED' })
       .where(eq(holdGroups.id, order.holdGroupId));
 
+    // Record the charge (gap 4). onConflictDoNothing on the unique payment-intent index
+    // keeps this safe if a prior partial attempt already wrote it.
+    await tx
+      .insert(payments)
+      .values({
+        orderId,
+        provider: 'STRIPE_CONNECT',
+        providerPaymentIntentId: payment.paymentIntentId,
+        status: 'SUCCEEDED',
+        amountCents: payment.amountCents ?? order.amountCents,
+        currency: order.currency,
+      })
+      .onConflictDoNothing({ target: payments.providerPaymentIntentId });
+
+    // HR-6 — enqueued transactionally with the PAID write. Never issue tickets before this.
+    await enqueueInTx(tx, JOB.ISSUE_TICKETS, { orderId });
+    await enqueueInTx(tx, JOB.SEND_CONFIRMATION, { orderId });
+
     return { alreadyFinalized: false };
+  });
+}
+
+/**
+ * F4 — card declined (`payment_intent.payment_failed`). Order → PAYMENT_FAILED, status-guarded
+ * so it's idempotent. The hold is deliberately KEPT (not released) so the buyer can retry with
+ * another card within the payment window; releaseAbandonedReservations reclaims the still-RESERVED
+ * hold once that window lapses if they don't.
+ */
+export async function markOrderPaymentFailed(
+  db: AnyDb,
+  params: { orderId: string; payment: PaymentResult },
+): Promise<{ changed: boolean }> {
+  const { orderId, payment } = params;
+  return db.transaction(async (tx) => {
+    const claimed = await tx
+      .update(orders)
+      .set({ status: 'PAYMENT_FAILED' })
+      .where(and(eq(orders.id, orderId), eq(orders.status, 'PENDING_PAYMENT')))
+      .returning({ id: orders.id, amountCents: orders.amountCents, currency: orders.currency });
+
+    if (claimed.length === 0) return { changed: false };
+    const order = claimed[0];
+
+    await tx
+      .insert(payments)
+      .values({
+        orderId,
+        provider: 'STRIPE_CONNECT',
+        providerPaymentIntentId: payment.paymentIntentId,
+        status: 'FAILED',
+        amountCents: payment.amountCents ?? order.amountCents,
+        currency: order.currency,
+      })
+      .onConflictDoNothing({ target: payments.providerPaymentIntentId });
+
+    return { changed: true };
   });
 }
 
@@ -242,5 +373,43 @@ export async function releaseExpiredHolds(
     }
 
     return { released: expired.length };
+  });
+}
+
+/**
+ * Reserved-hold reclaim (§6, F2/F8) — the companion sweeper to releaseExpiredHolds.
+ * The regular sweeper only releases ACTIVE holds, so a hold flipped to RESERVED at order
+ * creation is protected while payment is in flight. This reclaims RESERVED holds whose
+ * (extended) payment window has lapsed AND whose order never reached PAID — abandoned card
+ * entry, or a PAYMENT_FAILED order the buyer never retried — returning inventory to AVAILABLE.
+ * Race-safe against a concurrent markOrderPaid: the status guard (RESERVED → EXPIRED, in the
+ * row-locking UPDATE) plus the not-PAID EXISTS mean a hold the payment just converted won't
+ * match, and a freak late success after release is caught by markOrderPaid's re-acquire backstop.
+ */
+export async function releaseAbandonedReservations(
+  db: AnyDb,
+  now: Date = new Date(),
+): Promise<{ released: number }> {
+  return db.transaction(async (tx) => {
+    const released = await tx
+      .update(holds)
+      .set({ status: 'EXPIRED' })
+      .where(
+        and(
+          eq(holds.status, 'RESERVED'),
+          lt(holds.expiresAt, now),
+          sql`EXISTS (SELECT 1 FROM ${orders} WHERE ${orders.holdGroupId} = ${holds.holdGroupId} AND ${orders.status} <> 'PAID')`,
+        ),
+      )
+      .returning({ ticketTypeId: holds.ticketTypeId, qty: holds.qty });
+
+    for (const hold of released) {
+      await tx
+        .update(ticketInventory)
+        .set({ held: sql`${ticketInventory.held} - ${hold.qty}` })
+        .where(eq(ticketInventory.ticketTypeId, hold.ticketTypeId));
+    }
+
+    return { released: released.length };
   });
 }
