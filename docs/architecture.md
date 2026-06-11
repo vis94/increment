@@ -35,12 +35,13 @@ buyers across the country discover events and purchase tickets.
 | Backend | **TypeScript + NestJS** | Framework modules map 1:1 to bounded contexts (§4). DI + module encapsulation enforce boundaries. |
 | Frontend | **Next.js (React)** | SSR/SEO for public event pages (discovery), rich organizer dashboards, CDN-friendly. |
 | Primary DB | **PostgreSQL** | Single primary writer; read replicas added for scale. Source of truth for inventory & orders. |
+| ORM / query layer | **Drizzle** | SQL-first + type-safe; full control over atomic conditional UPDATE and `SELECT ... FOR UPDATE` (ADR-005). |
+| Async / queue | **pg-boss** (Postgres-backed) | Transactional enqueue in the same tx as domain writes (ADR-006). Behind a thin interface so a Redis queue can be added later. |
 | Cache / future hot-path | **Redis** | Caching now; atomic-decrement inventory strategy for hot events later (ADR-003). |
 | Payments | **Stripe (Connect, Express)** | Only accessed inside the `settlement` module (HR-1). MoR-ready (ADR-002). |
 | Money units | **Integer minor units (cents)** | Never floats. Currency tracked per event. |
 
-ORM/migration tool and exact infra (hosting, queue) are `OPEN` (§11) but assume a
-Postgres-backed job/queue mechanism for async work until decided.
+Exact infra (hosting topology) is `OPEN` (§11).
 
 ---
 
@@ -115,6 +116,39 @@ embodiment of the bounded contexts; Next.js serves public pages and dashboards.
 let us *enforce* the boundary rules (HR-2) structurally, not just by convention. Strong
 static types are a meaningful guardrail for AI-assisted codegen.
 
+### ADR-005: Drizzle as the ORM / query layer
+
+**Decision.** Use **Drizzle** for schema, migrations, and queries against Postgres.
+
+**Rationale.** Our inventory correctness (INV-1) is built on hand-written atomic SQL —
+the conditional `UPDATE ... WHERE (total - sold - held) >= :qty` and `SELECT ... FOR
+UPDATE` row locks (§7). A SQL-first, type-safe layer gives us precise control over exactly
+these queries instead of fighting an abstraction where it matters most, while still
+providing typed results and managed migrations for the large CRUD surface. It is lighter
+than TypeORM and avoids the raw-escape-hatch split that a higher-level ORM would force on
+the hot path.
+
+**Consequences.** Schema lives in Drizzle table definitions; migrations are generated and
+version-controlled. The contended inventory queries are written as explicit SQL via
+Drizzle, transactional with the surrounding hold/order writes.
+
+### ADR-006: pg-boss (Postgres-backed) as the queue
+
+**Decision.** Use **pg-boss** for async work (sweeper, fulfillment/ticket issuance,
+notifications). Access it behind a thin internal queue interface.
+
+**Rationale.** pg-boss runs on the Postgres we already operate — no new infra — and gives
+us the property that matters most for correctness: **transactional enqueue**. We can
+enqueue "issue tickets" and "send confirmation" jobs in the *same transaction* that marks
+an order `PAID`, so a crash can never leave a paid order without its follow-up work, and
+no job ever fires before its triggering write commits. This is the natural fit for the
+webhook-driven finalization (HR-5) and the event-driven, idempotent fulfillment (F11).
+Mirrors our "start simple, add Redis only when load demands" philosophy (ADR-003).
+
+**Consequences.** Domain side effects that cross contexts after a state transition are
+**enqueued transactionally**, not fired inline (HR-6). A Redis-backed queue (e.g. BullMQ)
+for high-throughput fan-out can be introduced later behind the same interface.
+
 ---
 
 ## 4. Bounded Contexts (Modules)
@@ -152,8 +186,10 @@ isolation intact.
         /fulfillment     # Tickets, QR, transfers, scan/validation
         /notifications   # Async senders + workers
         /discovery       # Public search / read models
-      /shared            # cross-cutting: domain-event bus, idempotency, money type, errors
+      /shared            # cross-cutting: domain-event bus, queue interface, idempotency, money type, errors
+      /db                # Drizzle schema + generated migrations
       main.ts
+      worker.ts          # pg-boss worker entrypoint (sweeper, fulfillment, notifications)
   /web            # Next.js (buyer site + organizer dashboard)
 /packages
   /contracts      # Shared DTOs / API types consumed by both api and web
@@ -245,9 +281,12 @@ organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents )
   signal** (HR-5). On receipt: verify signature → look up order by `payment_intent_id`
   (idempotently) → in **one** transaction move inventory `held → sold` for the line items
   (`held = held - qty`, `sold = sold + qty`) and set order `PAID` (guarded by
-  `WHERE status='PENDING_PAYMENT'`) → commit.
-- Emit `OrderPaid` domain event → Fulfillment issues tickets/QR (idempotently), and
-  Notifications sends confirmation. **Never issue tickets before the webhook confirms.**
+  `WHERE status='PENDING_PAYMENT'`) → **and, in the same transaction, enqueue the
+  `issue-tickets` and `send-confirmation` jobs via pg-boss** → commit.
+- The enqueued jobs run in the worker: Fulfillment issues tickets/QR (idempotently),
+  Notifications sends confirmation. Because enqueue is transactional with the `PAID`
+  write (HR-6), a paid order can never be left without its follow-up work, and no job
+  fires before commit. **Never issue tickets before the webhook confirms.**
 
 ### 7.4 Failure modes — required handling
 
@@ -267,10 +306,10 @@ organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents )
 
 ### 7.5 Sweeper
 
-A scheduled job releases expired holds: for `hold` rows where `expires_at < now()` and
-`status='ACTIVE'`, decrement `ticket_inventory.held` and mark the hold `EXPIRED`, each in
-a guarded transaction so a hold can be released at most once (and never if it already
-converted to an order that was paid).
+A scheduled pg-boss job releases expired holds: for `hold` rows where
+`expires_at < now()` and `status='ACTIVE'`, decrement `ticket_inventory.held` and mark
+the hold `EXPIRED`, each in a guarded transaction so a hold can be released at most once
+(and never if it already converted to an order that was paid).
 
 ---
 
@@ -335,14 +374,14 @@ Non-negotiable. Coding agents: do not violate; flag instead.
   transaction.** Commit DB work, then make the network call, then record the result.
 - **HR-5** — Order/payment finalization is driven by the **Stripe webhook**, never solely
   by the client-side confirmation return (it can be lost). Webhook handlers are idempotent.
+- **HR-6** — Cross-context side effects after a state transition (issue tickets, send
+  email, etc.) are **enqueued transactionally** (in the same tx as the state write) via
+  the queue, never fired inline. Jobs must be idempotent and safe to retry.
 
 ---
 
 ## 11. Open Decisions (`OPEN` — do not invent answers)
 
-- **ORM / migration tool** — (e.g. Prisma vs TypeORM vs Drizzle vs Kysely). Undecided.
-- **Async/queue mechanism** — Postgres-backed (e.g. pg-boss) vs Redis (BullMQ) vs broker.
-  Undecided; assume Postgres-backed until chosen.
 - **Auth approach** — session vs token, buyer vs organizer identity, SSO. Undecided.
 - **QR / ticket validation format** — signed-token scheme, offline validation. Undecided.
 - **Hold timer duration** — default 10 min, configurable per event; final value TBD.
@@ -352,6 +391,10 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 
 ## 12. Change Log
 
+- 2026-06-10 — Added ADR-005 (Drizzle ORM) and ADR-006 (pg-boss queue). Updated §2 stack,
+  §5 layout (db/migrations, worker), §7.3 finalization (transactional enqueue) and §7.5
+  sweeper. Added HR-6 (transactional enqueue of cross-context side effects). Removed ORM
+  and queue from OPEN.
 - 2026-06-10 — Added ADR-004 (end-to-end TypeScript), §2 tech stack, §5 repo layout, and
   §7 detailed Checkout Saga (idempotency, three-phase flow, 11 failure modes, sweeper).
   Added INV-5, HR-4, HR-5.

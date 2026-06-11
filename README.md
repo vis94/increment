@@ -14,7 +14,8 @@ flag it.
 
 - **Backend:** TypeScript + NestJS (modular monolith)
 - **Frontend:** Next.js (React)
-- **Database:** PostgreSQL
+- **Database:** PostgreSQL via Drizzle (SQL-first ORM)
+- **Async / queue:** pg-boss (Postgres-backed, transactional enqueue)
 - **Payments:** Stripe Connect (Express)
 
 ## Status
