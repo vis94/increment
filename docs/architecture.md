@@ -191,6 +191,15 @@ forking the domain and creating lock-in.
 **Consequences.** MFA required for organizer members and platform admins; optional for
 buyers. Clerk SDK isolation is enforced by HR-7.
 
+**Plan & cost (Clerk Pro).** Run on the **Pro** tier (~$25/mo base, 50k MAU included,
++$0.02/MAU) — the minimum that supports MFA (required above) and removes Clerk branding.
+Two cost levers fall out of our design: (1) guest-checkout buyers are **not** Clerk users
+(§4.2), so MAU tracks only registered buyers + organizer staff; (2) tenancy/RBAC live in
+our DB (HR-7), so we **skip Clerk's ~$100/mo B2B Organizations add-on**. Prefer TOTP/passkeys
+over SMS MFA to avoid per-message telecom cost. Enterprise SSO/SAML for large organizers is
+a later, purchasable add-on (volume pricing) — not needed for v1; no re-architecting when
+added.
+
 ### ADR-009: Offline-capable signed-token ticket validation
 
 **Decision.** Each issued ticket's QR encodes an **asymmetrically-signed token (Ed25519)**.
