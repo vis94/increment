@@ -53,6 +53,7 @@ services:
     region: ohio
     plan: starter
     maxmemoryPolicy: noeviction # for caching/future hot-path (ADR-003); not the inventory source of truth
+    ipAllowList: [] # internal-only: reached by API/worker over Render's private network, no external access
 
 databases:
   - name: increment-db
