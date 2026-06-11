@@ -35,17 +35,31 @@ jobs:
       - name: Build
         run: npm run build
 
-  # Placeholder for Phase 2: integration tests against a real Postgres service container
-  # (the true-parallel oversell test that proves INV-1 under concurrency). Added when the
-  # checkout saga lands.
-  #
-  # integration:
-  #   runs-on: ubuntu-latest
-  #   services:
-  #     postgres:
-  #       image: postgres:16
-  #       env: { POSTGRES_PASSWORD: postgres }
-  #       ports: ['5432:5432']
-  #       options: >-
-  #         --health-cmd pg_isready --health-interval 10s
-  #         --health-timeout 5s --health-retries 5
+  # Integration tests that need a real Postgres SERVER (not single-connection PGlite):
+  # the true-parallel oversell test proving INV-1 under genuine concurrency (gap 5).
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install
+        run: npm ci
+
+      - name: Parallel oversell test (real Postgres — INV-1 under concurrency)
+        working-directory: apps/api
+        env:
+          PARALLEL_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: node --import tsx --test src/modules/ordering/oversell.parallel.test.ts
