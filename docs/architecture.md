@@ -333,7 +333,7 @@ isolation intact.
         /notifications   # Async senders + workers
         /discovery       # Public search / read models
       /shared            # cross-cutting: domain-event bus, queue interface, idempotency, money type, errors
-      /db                # Drizzle schema + generated migrations
+      /db                # Drizzle schema (src/db/schema/*.ts, one file per context) + generated migrations
       main.ts
       worker.ts          # pg-boss worker entrypoint (sweeper, fulfillment, notifications)
   /web            # Next.js (buyer site + organizer dashboard)
@@ -555,8 +555,6 @@ scaffolding:
 
 - **Full permission catalog** — enumerate the concrete permission keys per context (the
   *model* is fixed in §4.1; the *list* is filled in as features land).
-- **Concrete DB schema & migrations** — the Drizzle table definitions (the entities and
-  invariants are specified; exact columns/indexes are an implementation step).
 - **API contract specifics** — endpoint shapes / DTOs in `packages/contracts`.
 - **Notification providers** — email/SMS vendor (e.g. Resend/SendGrid, Twilio).
 - **Observability & CI/CD** — logging/metrics/tracing stack and deploy pipeline.
@@ -565,6 +563,12 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-10 — Implemented the Drizzle schema in `apps/api/src/db/schema/` (one file per
+  bounded context): identity (users/orgs/roles/permissions/memberships), catalog
+  (events/ticket_types), ordering (ticket_inventory/hold_groups/holds/orders/order_items/
+  idempotency_keys), settlement (organizer_earnings/payments/refunds), fulfillment
+  (signing_keys/tickets). No-oversell (INV-1) enforced via DB CHECK constraints. Migration
+  generation pending (no Node toolchain in the authoring environment yet).
 - 2026-06-10 — Added ADR-009 (offline-capable Ed25519 signed-token ticket validation with
   server redemption state + first-scan-wins offline reconciliation) and ADR-010 (managed-
   split hosting: Vercel + Fly/Render + managed Postgres/Redis, single region). Fixed hold
