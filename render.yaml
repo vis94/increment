@@ -25,6 +25,8 @@ services:
           type: redis
           name: increment-redis
           property: connectionString
+      - key: CLERK_SECRET_KEY
+        sync: false # set the value in the Render dashboard (secret) — never in this file
 
   - type: worker
     name: increment-worker

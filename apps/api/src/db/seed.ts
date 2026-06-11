@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { createDb } from './client';
 import { ensureRolesSeeded } from '../modules/identity/seed-roles';
 
