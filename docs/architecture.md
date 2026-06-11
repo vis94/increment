@@ -149,6 +149,24 @@ Mirrors our "start simple, add Redis only when load demands" philosophy (ADR-003
 **enqueued transactionally**, not fired inline (HR-6). A Redis-backed queue (e.g. BullMQ)
 for high-throughput fan-out can be introduced later behind the same interface.
 
+### ADR-007: Permission-based RBAC, roles scoped to organization
+
+**Decision.** Authorization is **permission-based RBAC**. Code checks granular
+*permissions* (capabilities), never hardcoded role names. A **role** is a named bundle of
+permissions and is *data*, not code. Organizer roles are scoped to an organization
+(tenant); platform admin and buyer are global scopes.
+
+**Rationale.** The platform needs `admin`, `buyer`, and `organizer` now, and anticipates
+additional organizer tiers (e.g. Owner / Manager / Staff / Door-Scanner) with different
+permissions later. Checking permissions rather than role names means adding a tier is an
+**insert** (new role + permission mappings), with zero code changes — vs. hunting down
+scattered `if (role === 'ORGANIZER')` checks. (See §4.1 for the model.)
+
+**Consequences.** A permission catalog (typed constants) lives in code; the role→permission
+mapping is data (seeded, expandable). v1 seeds only the roles it needs; new tiers are added
+as data. Authentication *mechanism* remains `OPEN` (§11) — this ADR covers authorization
+only.
+
 ---
 
 ## 4. Bounded Contexts (Modules)
@@ -166,6 +184,47 @@ is via injected interfaces + domain events.
 | **Fulfillment** | issued tickets, QR/barcodes, transfers, door scan/validation | Post-purchase + scanning app. Extraction seam. |
 | **Notifications** | email/SMS confirmations, reminders | Async, queue + workers. Extraction seam. |
 | **Discovery** | public search, event pages, SEO | Read-optimized. Extraction seam. |
+
+### 4.1 Authorization model (RBAC)
+
+Three actor scopes; "organizer" is membership in an organization, not a flat role:
+
+| Actor | Scope | Belongs to a tenant? |
+|---|---|---|
+| **Platform Admin** | Global | No — spans all tenants. Internal staff. |
+| **Buyer** | Global | No — consumer identity, purchases tickets. |
+| **Organizer** | **Per-organization** | Yes — a member of an org, holding a role within it. |
+
+**Data model (Identity & Orgs context):**
+
+```
+user                    ( id, email, ... )                         -- a person; one identity
+organization            ( id, name, ... )                          -- a tenant
+organization_membership ( user_id, organization_id, role_id )      -- user's role WITHIN an org
+role                    ( id, key, name, scope )                    -- e.g. 'org.owner' (scope=ORG),
+                                                                    --      'platform.admin' (scope=PLATFORM)
+role_permission         ( role_id, permission_key )                -- bundle of capabilities
+-- permission catalog (e.g. 'event:publish', 'payout:view', 'ticket:scan') = typed constants in code
+```
+
+Notes:
+- A user may belong to **multiple organizations** with a **different role in each** (agencies/
+  promoters). Membership is the join, not a column on `user`.
+- **Buyers** have no membership row. **Platform admins** hold a platform-scope role (or a
+  membership against a synthetic platform org — decide at build time; either fits this model).
+- The authorization check is always `can(actor, permission, scope)` resolving membership →
+  role → permissions for the relevant org. **Never** branch on a role key in business logic
+  (INV-6).
+
+**v1 vs. later (no rework to add tiers):**
+- *Seed now:* `platform.admin`, `org.owner` (the self-serve signup creates an org + owner
+  membership), and the buyer path (no membership). That covers admin / organizer / buyer.
+- *Add later as pure data:* `org.manager`, `org.staff`, `org.scanner`, etc. — each a `role`
+  row plus `role_permission` mappings. No code change, because code already checks
+  permissions.
+- Org **plan tiers** (Free/Pro/Enterprise feature entitlements) are a *separate, orthogonal*
+  axis and explicitly out of scope for now; if added later they live as entitlements on
+  `organization`, not as roles.
 
 ---
 
@@ -364,6 +423,9 @@ Non-negotiable. Coding agents: do not violate; flag instead.
   model. (ADR-002)
 - **INV-5** — All money is stored/computed in integer minor units (cents); amounts are
   computed server-side only, never trusted from the client.
+- **INV-6** — Authorization checks test **permissions** (e.g. `event:publish`), never
+  hardcoded role names. Roles are data; adding an organizer tier must require no code
+  change. (ADR-007, §4.1)
 - **HR-1** — **The Stripe SDK may be called ONLY inside the `settlement` module.** No
   exceptions.
 - **HR-2** — No module reads/writes another module's tables directly. Use its public
@@ -382,7 +444,8 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 
 ## 11. Open Decisions (`OPEN` — do not invent answers)
 
-- **Auth approach** — session vs token, buyer vs organizer identity, SSO. Undecided.
+- **Authentication mechanism** — session vs token, buyer vs organizer login, SSO.
+  Undecided. (Authorization/RBAC is decided — ADR-007 / §4.1.)
 - **QR / ticket validation format** — signed-token scheme, offline validation. Undecided.
 - **Hold timer duration** — default 10 min, configurable per event; final value TBD.
 - **Hosting / infra topology** — undecided.
@@ -391,6 +454,10 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 
 ## 12. Change Log
 
+- 2026-06-10 — Added ADR-007 (permission-based RBAC, org-scoped roles) and §4.1
+  authorization model (actor scopes, data model, v1-vs-later role seeding). Added INV-6
+  (check permissions, not role names). Split OPEN auth into decided authorization vs. open
+  authentication mechanism.
 - 2026-06-10 — Added ADR-005 (Drizzle ORM) and ADR-006 (pg-boss queue). Updated §2 stack,
   §5 layout (db/migrations, worker), §7.3 finalization (transactional enqueue) and §7.5
   sweeper. Added HR-6 (transactional enqueue of cross-context side effects). Removed ORM
