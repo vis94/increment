@@ -1,6 +1,19 @@
-import { pgTable, uuid, text, integer, char, timestamp, uniqueIndex, index } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  char,
+  timestamp,
+  boolean,
+  uniqueIndex,
+  index,
+  primaryKey,
+  check,
+} from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { timestamps } from './_helpers';
-import { eventStatus, ticketTypeStatus } from './enums';
+import { eventStatus, ticketTypeStatus, discountType, discountStatus } from './enums';
 import { organizations } from './identity';
 
 // ─── Catalog context ────────────────────────────────────────────────────────
@@ -47,12 +60,68 @@ export const ticketTypes = pgTable(
       .references(() => organizations.id),
     name: text('name').notNull(), // 'General Admission', 'VIP', ...
     description: text('description'),
-    priceCents: integer('price_cents').notNull(), // INV-5 (minor units)
+    priceCents: integer('price_cents').notNull(), // INV-5 (minor units); 0 = free/comp tier
     currency: char('currency', { length: 3 }).notNull(),
+    // Authored capacity (how many of this tier the organizer is selling). Seeds
+    // ticket_inventory.total at publish; ticket_inventory then tracks live sold/held (INV-1).
+    quantityTotal: integer('quantity_total').notNull(),
     maxPerOrder: integer('max_per_order'),
     sortOrder: integer('sort_order').notNull().default(0),
     status: ticketTypeStatus('status').notNull().default('ACTIVE'),
+    // Sales-tax behavior (ADR-011). Whether this tier's price is taxable; the rate itself is
+    // resolved at checkout by the tax provider from jurisdiction, not stored here.
+    taxable: boolean('taxable').notNull().default(true),
     ...timestamps,
   },
-  (t) => [index('ticket_types_event_idx').on(t.eventId)],
+  (t) => [
+    index('ticket_types_event_idx').on(t.eventId),
+    check('ticket_types_price_nonneg', sql`${t.priceCents} >= 0`),
+    check('ticket_types_qty_nonneg', sql`${t.quantityTotal} >= 0`),
+  ],
+);
+
+// A promotional / discount code (marketing surface). Org-scoped; optionally pinned to one event.
+// Pricing impact is computed SERVER-SIDE at order time (INV-5) — the client never sends amounts.
+export const discountCodes = pgTable(
+  'discount_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id') // tenant (INV-3)
+      .notNull()
+      .references(() => organizations.id),
+    eventId: uuid('event_id').references(() => events.id, { onDelete: 'cascade' }), // NULL ⇒ all org events
+    code: text('code').notNull(), // stored uppercased; matched case-insensitively
+    type: discountType('type').notNull(),
+    value: integer('value').notNull(), // PERCENT ⇒ basis points (1000 = 10%); FIXED ⇒ cents off
+    maxRedemptions: integer('max_redemptions'), // NULL ⇒ unlimited
+    perBuyerLimit: integer('per_buyer_limit'), // NULL ⇒ unlimited per buyer
+    timesRedeemed: integer('times_redeemed').notNull().default(0), // atomic counter for cap enforcement
+    startsAt: timestamp('starts_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    status: discountStatus('status').notNull().default('ACTIVE'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('discount_codes_org_code_uq').on(t.organizationId, t.code),
+    index('discount_codes_event_idx').on(t.eventId),
+    check('discount_value_pos', sql`${t.value} > 0`),
+    // a percentage discount can't exceed 100% (10000 bps); fixed codes are unbounded here
+    check('discount_percent_max', sql`${t.type} <> 'PERCENT' OR ${t.value} <= 10000`),
+    check('discount_redeemed_nonneg', sql`${t.timesRedeemed} >= 0`),
+  ],
+);
+
+// Restricts a code to specific ticket types. NO rows ⇒ the code applies to every type on the
+// event(s). Lets organizers run e.g. "VIP-only" or "GA early-bird" promos.
+export const discountCodeTicketTypes = pgTable(
+  'discount_code_ticket_types',
+  {
+    discountCodeId: uuid('discount_code_id')
+      .notNull()
+      .references(() => discountCodes.id, { onDelete: 'cascade' }),
+    ticketTypeId: uuid('ticket_type_id')
+      .notNull()
+      .references(() => ticketTypes.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.discountCodeId, t.ticketTypeId] })],
 );

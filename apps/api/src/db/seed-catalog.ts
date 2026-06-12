@@ -60,6 +60,7 @@ async function main() {
         name: TT_NAME,
         priceCents: PRICE_CENTS,
         currency: 'USD',
+        quantityTotal: TOTAL,
         status: 'ACTIVE',
       })
       .returning();

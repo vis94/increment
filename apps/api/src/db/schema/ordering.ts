@@ -13,7 +13,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { timestamps } from './_helpers';
 import { holdGroupStatus, holdStatus, orderStatus } from './enums';
-import { ticketTypes, events } from './catalog';
+import { ticketTypes, events, discountCodes } from './catalog';
 import { users, organizations } from './identity';
 
 // ─── Inventory & Orders context (§7) ────────────────────────────────────────
@@ -94,9 +94,20 @@ export const orders = pgTable(
       .notNull()
       .references(() => events.id),
     status: orderStatus('status').notNull().default('PENDING_PAYMENT'),
-    amountCents: integer('amount_cents').notNull(),
-    feeCents: integer('fee_cents').notNull(),
+    // Full money breakdown, all server-computed (INV-5), stored not derived — so reporting and
+    // support always see exactly what the buyer was charged even as fee/tax/discount logic evolves.
+    // Invariant (CHECK below): amount = subtotal − discount + tax + fee.
+    subtotalCents: integer('subtotal_cents').notNull().default(0), // face value (Σ qty·unit price)
+    discountCents: integer('discount_cents').notNull().default(0), // promo code reduction (ADR: discounts)
+    taxCents: integer('tax_cents').notNull().default(0), // sales tax collected (ADR-011)
+    feeCents: integer('fee_cents').notNull(), // platform fee, charged on top
+    amountCents: integer('amount_cents').notNull(), // total the buyer pays
     currency: char('currency', { length: 3 }).notNull(),
+    discountCodeId: uuid('discount_code_id').references(() => discountCodes.id), // applied code, if any
+    // Marketing attribution — which channel/campaign drove the sale (for organizer reporting).
+    utmSource: text('utm_source'),
+    utmMedium: text('utm_medium'),
+    utmCampaign: text('utm_campaign'),
     paymentIntentId: text('payment_intent_id'),
     idempotencyKey: text('idempotency_key').notNull(),
     ...timestamps,
@@ -106,7 +117,36 @@ export const orders = pgTable(
     uniqueIndex('orders_payment_intent_uq').on(t.paymentIntentId), // multiple NULLs allowed in PG
     index('orders_buyer_idx').on(t.buyerId),
     index('orders_org_idx').on(t.organizationId),
+    index('orders_event_idx').on(t.eventId), // per-event sales reporting
+    check('orders_subtotal_nonneg', sql`${t.subtotalCents} >= 0`),
+    check('orders_discount_nonneg', sql`${t.discountCents} >= 0`),
+    check('orders_tax_nonneg', sql`${t.taxCents} >= 0`),
+    check('orders_fee_nonneg', sql`${t.feeCents} >= 0`),
+    // Money-integrity guard: the parts must always reconcile to the charged total.
+    check(
+      'orders_amount_breakdown',
+      sql`${t.amountCents} = ${t.subtotalCents} - ${t.discountCents} + ${t.taxCents} + ${t.feeCents}`,
+    ),
   ],
+);
+
+// Append-only lifecycle log for an order (support/debugging — "what happened to this order?").
+// One row per state transition; never updated or deleted. Complements the single status column.
+export const orderEvents = pgTable(
+  'order_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(), // 'created' | 'paid' | 'payment_failed' | 'refunded' | 'cancelled' | ...
+    fromStatus: text('from_status'),
+    toStatus: text('to_status'),
+    actorUserId: uuid('actor_user_id').references(() => users.id), // NULL ⇒ system/webhook
+    metadata: jsonb('metadata'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('order_events_order_idx').on(t.orderId, t.createdAt)],
 );
 
 // Per-ticket-type line of an order. Drives held→sold finalization and ticket issuance.
@@ -122,11 +162,36 @@ export const orderItems = pgTable(
       .references(() => ticketTypes.id),
     qty: integer('qty').notNull(),
     unitPriceCents: integer('unit_price_cents').notNull(),
+    taxCents: integer('tax_cents').notNull().default(0), // per-line sales tax (ADR-011)
     ...timestamps,
   },
   (t) => [
     index('order_items_order_idx').on(t.orderId),
     check('order_items_qty_pos', sql`${t.qty} > 0`),
+  ],
+);
+
+// One row per promo code applied to an order — the redemption record that enforces
+// max/per-buyer caps and is the source of marketing attribution for organizer reporting.
+export const discountRedemptions = pgTable(
+  'discount_redemptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    discountCodeId: uuid('discount_code_id')
+      .notNull()
+      .references(() => discountCodes.id),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    buyerId: uuid('buyer_id')
+      .notNull()
+      .references(() => users.id),
+    amountCents: integer('amount_cents').notNull(), // discount actually applied
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('discount_redemptions_code_order_uq').on(t.discountCodeId, t.orderId),
+    index('discount_redemptions_code_buyer_idx').on(t.discountCodeId, t.buyerId),
   ],
 );
 

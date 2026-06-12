@@ -1,6 +1,6 @@
-import { pgTable, uuid, text, timestamp, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, boolean, timestamp, index } from 'drizzle-orm/pg-core';
 import { timestamps } from './_helpers';
-import { ticketStatus, signingKeyStatus } from './enums';
+import { ticketStatus, signingKeyStatus, scanResult } from './enums';
 import { orders, orderItems } from './ordering';
 import { ticketTypes, events } from './catalog';
 import { users, organizations } from './identity';
@@ -43,14 +43,21 @@ export const tickets = pgTable(
     organizationId: uuid('organization_id') // tenant (INV-3)
       .notNull()
       .references(() => organizations.id),
-    buyerId: uuid('buyer_id')
+    buyerId: uuid('buyer_id') // who PURCHASED the ticket
       .notNull()
       .references(() => users.id),
+    // Who the ticket is FOR (the holder/attendee) — distinct from the buyer. One buyer can hold
+    // tickets for many attendees; transfers (Phase 6) reassign these. NULL ⇒ attendee = buyer.
+    attendeeName: text('attendee_name'),
+    attendeeEmail: text('attendee_email'), // normalized
+    attendeeUserId: uuid('attendee_user_id').references(() => users.id),
     status: ticketStatus('status').notNull().default('ISSUED'),
     kid: text('kid') // signing key used for this ticket's token
       .notNull()
       .references(() => signingKeys.kid),
     issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+    // Final redemption state (INV-8). The per-attempt history (incl. rejected dup scans) lives in
+    // ticket_scans; these columns are the authoritative "was it used, by whom, where".
     redeemedAt: timestamp('redeemed_at', { withTimezone: true }),
     redeemedByDevice: text('redeemed_by_device'),
     redeemedGate: text('redeemed_gate'),
@@ -60,5 +67,34 @@ export const tickets = pgTable(
   (t) => [
     index('tickets_order_idx').on(t.orderId),
     index('tickets_event_status_idx').on(t.eventId, t.status), // scanning + revocation-list queries
+    index('tickets_attendee_email_idx').on(t.attendeeEmail), // "my tickets" / attendee lookup
+  ],
+);
+
+// Append-only door-scan log (INV-8). EVERY scan attempt is recorded — admits AND rejects
+// (duplicate, revoked, invalid) — so "who actually checked in" is answerable and offline
+// first-scan-wins reconciliation + staff review of duplicates have a source of truth. The
+// tickets.redeemed* columns hold the winning scan; this table holds the full attempt history.
+export const ticketScans = pgTable(
+  'ticket_scans',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => tickets.id),
+    eventId: uuid('event_id') // denormalized for per-event/live check-in queries
+      .notNull()
+      .references(() => events.id),
+    result: scanResult('result').notNull(),
+    device: text('device'),
+    gate: text('gate'),
+    online: boolean('online').notNull().default(true), // false ⇒ offline scan reconciled on reconnect
+    scannedByUserId: uuid('scanned_by_user_id').references(() => users.id), // door-staff member
+    scannedAt: timestamp('scanned_at', { withTimezone: true }).notNull().defaultNow(), // when admitted at the gate
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(), // when ingested (differs if offline)
+  },
+  (t) => [
+    index('ticket_scans_ticket_idx').on(t.ticketId),
+    index('ticket_scans_event_idx').on(t.eventId, t.scannedAt),
   ],
 );
