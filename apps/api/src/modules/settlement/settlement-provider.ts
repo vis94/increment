@@ -17,6 +17,25 @@ export interface ChargeResult {
   clientSecret: string; // returned to the browser to confirm the payment (HR-5: client confirms)
 }
 
+// Buyer location for sales-tax nexus (ADR-011). Without it, no US tax can be computed.
+export interface TaxAddress {
+  country?: string; // ISO-3166 alpha-2, e.g. 'US'
+  postalCode?: string;
+  state?: string; // e.g. 'CA'
+}
+
+export interface CalculateTaxInput {
+  reference: string; // our id (hold group / order) for the provider's calculation record
+  currency: string;
+  taxableAmountCents: number; // the post-discount, taxable portion of the order
+  address?: TaxAddress | null;
+}
+
+export interface TaxResult {
+  taxCents: number;
+  taxCalculationId?: string; // provider calculation id, referenced when finalizing (Stripe Tax)
+}
+
 // Provider-neutral webhook event. The saga reacts to these, never to Stripe's own types,
 // so the settlement provider stays swappable.
 export type SettlementEventType = 'payment_succeeded' | 'payment_failed' | 'unhandled';
@@ -32,6 +51,13 @@ export interface SettlementEvent {
 export interface SettlementProvider {
   /** Create the buyer-facing charge. MUST be called OUTSIDE any DB transaction (HR-4). */
   createCharge(input: CreateChargeInput): Promise<ChargeResult>;
+
+  /**
+   * Calculate sales tax on the taxable portion of an order (ADR-011 — Stripe Tax for the real
+   * provider, so it stays inside settlement, HR-1). A network call: MUST be invoked OUTSIDE any
+   * DB transaction (HR-4). Returns 0 when no address is available (can't establish nexus).
+   */
+  calculateTax(input: CalculateTaxInput): Promise<TaxResult>;
 
   /**
    * Verify a webhook's authenticity and normalize it. For Stripe this checks the signature

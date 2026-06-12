@@ -1,8 +1,10 @@
 import type {
+  CalculateTaxInput,
   ChargeResult,
   CreateChargeInput,
   SettlementEvent,
   SettlementProvider,
+  TaxResult,
 } from './settlement-provider';
 
 // Dev/test settlement provider (mirrors FakeIdentityProvider). Selected when STRIPE_SECRET_KEY
@@ -10,10 +12,20 @@ import type {
 // ids are derived deterministically from the order id, and webhooks are trusted JSON (no
 // signature). PGlite tests use this. Never selected in production (secret key is always set).
 export class FakeSettlementProvider implements SettlementProvider {
+  // Optional flat tax rate (basis points) so tests can exercise the tax pipeline deterministically.
+  // Default 0 ⇒ no tax, matching the production no-address (untaxed) path.
+  constructor(private readonly taxRateBps = 0) {}
+
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     // Deterministic from order id ⇒ a retry yields the same intent (mimics F3 idempotency).
     const paymentIntentId = `pi_fake_${input.orderId}`;
     return { paymentIntentId, clientSecret: `${paymentIntentId}_secret_fake` };
+  }
+
+  async calculateTax(input: CalculateTaxInput): Promise<TaxResult> {
+    // No address ⇒ no nexus ⇒ no tax, same as the real provider.
+    if (!input.address?.country) return { taxCents: 0 };
+    return { taxCents: Math.round((input.taxableAmountCents * this.taxRateBps) / 10000) };
   }
 
   verifyWebhook(rawBody: Buffer | string, _signature: string | undefined): SettlementEvent {

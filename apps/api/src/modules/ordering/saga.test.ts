@@ -4,10 +4,11 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '../../db/test-db';
 import { organizations, users } from '../../db/schema/identity';
 import { events, ticketTypes } from '../../db/schema/catalog';
-import { ticketInventory, orders } from '../../db/schema/ordering';
+import { ticketInventory, orders, orderEvents } from '../../db/schema/ordering';
 import { payments, processedWebhookEvents } from '../../db/schema/settlement';
 import { outbox } from '../../db/schema/outbox';
 import { OrderingService } from './ordering.service';
+import { CatalogService } from '../catalog/catalog.service';
 import { FakeSettlementProvider } from '../settlement/fake-settlement.provider';
 import type { SettlementEvent } from '../settlement/settlement-provider';
 import { computeFeeCents, resolveFeePolicy, PLATFORM_DEFAULT_FEE } from './fees';
@@ -43,13 +44,13 @@ async function seed(
     .returning({ id: events.id });
   const [tt] = await db
     .insert(ticketTypes)
-    .values({ eventId: event.id, organizationId: org.id, name: 'GA', priceCents: PRICE, currency: 'USD' })
+    .values({ eventId: event.id, organizationId: org.id, name: 'GA', priceCents: PRICE, currency: 'USD', quantityTotal: total })
     .returning({ id: ticketTypes.id });
   await db.insert(ticketInventory).values({ ticketTypeId: tt.id, total, sold: 0, held: 0 });
   return { orgId: org.id, userId: user.id, eventId: event.id, ttId: tt.id };
 }
 
-const svc = (db: Db) => new OrderingService(db, new FakeSettlementProvider());
+const svc = (db: Db) => new OrderingService(db, new FakeSettlementProvider(), new CatalogService(db));
 
 function succeeded(orderId: string, amountCents: number, id = 'evt_ok'): SettlementEvent {
   return {
@@ -177,6 +178,50 @@ test('fee resolves event → org → platform default, and computes server-side'
   );
   // computation: 5% of $100 + $1 flat × 2 tickets = 500 + 200 = 700
   assert.equal(computeFeeCents(10000, 2, { bps: 500, flatCents: 100 }), 700);
+});
+
+test('order stores the full money breakdown and it reconciles to the total (CHECK)', async () => {
+  const { db } = await createTestDb();
+  const { eventId, ttId, userId } = await seed(db, 5);
+  const s = svc(db);
+
+  const hold = await s.createHold({ eventId, lines: [{ ticketTypeId: ttId, qty: 2 }] });
+  const order = await s.createOrder({ holdGroupId: hold.holdGroupId, buyerId: userId, idempotencyKey: 'k1' });
+
+  const [o] = await db.select().from(orders).where(eq(orders.id, order.orderId));
+  // face = 2 × $50 = $100.00; default fee 7% = $7.00; no discount/tax yet.
+  assert.equal(o.subtotalCents, 2 * PRICE, 'subtotal = face value');
+  assert.equal(o.discountCents, 0);
+  assert.equal(o.taxCents, 0);
+  // The DB orders_amount_breakdown CHECK guarantees this identity held on write.
+  assert.equal(o.amountCents, o.subtotalCents - o.discountCents + o.taxCents + o.feeCents);
+});
+
+test('order_events records the lifecycle trail created → paid (support/debugging)', async () => {
+  const { db } = await createTestDb();
+  const { eventId, ttId, userId } = await seed(db, 5);
+  const s = svc(db);
+
+  const hold = await s.createHold({ eventId, lines: [{ ticketTypeId: ttId, qty: 1 }] });
+  const order = await s.createOrder({ holdGroupId: hold.holdGroupId, buyerId: userId, idempotencyKey: 'k1' });
+
+  let trail = await db.select().from(orderEvents).where(eq(orderEvents.orderId, order.orderId));
+  assert.deepEqual(
+    trail.map((e) => e.type),
+    ['created'],
+    'order creation logged',
+  );
+
+  await s.handleSettlementEvent(succeeded(order.orderId, order.amountCents));
+  trail = await db.select().from(orderEvents).where(eq(orderEvents.orderId, order.orderId));
+  assert.deepEqual(
+    trail.map((e) => e.type),
+    ['created', 'paid'],
+    'finalize appended a paid event',
+  );
+  const paid = trail.find((e) => e.type === 'paid')!;
+  assert.equal(paid.fromStatus, 'PENDING_PAYMENT');
+  assert.equal(paid.toStatus, 'PAID');
 });
 
 test('order amount reflects the resolved (overridden) fee', async () => {
