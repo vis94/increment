@@ -142,14 +142,15 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   `PAYMENT_FAILED` (F4), data-driven fee (event→org→7% default), Connect columns, and the
   RESERVED hold state + reservation sweeper + oversell-proof finalize. **Verified live on Render
   staging** (real signed Stripe webhooks: success + decline + RESERVED flip); the
-  **true-parallel oversell test passes in CI** against server Postgres (gap 5). Not yet merged.
+  **true-parallel oversell test passes in CI** against server Postgres (gap 5). **Merged to
+  `main`** via PR #1 (merge commit `617f638`).
 - **Phases 3–6** — catalog + web UI; fulfillment (tickets/QR/scan); money ops (payouts,
   reconciliation); hardening + launch gates. See the plan for exit criteria and the
   pre-launch checklist.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
-Phase 2 is complete but **unmerged** on `phase-2-checkout-saga` (PR #1); Phases 0 and 1 are on
-`main`. Phase 3 (catalog + web UI) is next.
+**Phases 0–2 are merged on `main`** (Phase 2 via PR #1). Phase 3 (catalog + web UI) is next —
+branch off `main`.
 
 ## How to work here
 
