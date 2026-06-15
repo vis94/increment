@@ -7,8 +7,10 @@ import {
   Inject,
   Post,
   Req,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { RateLimitGuard } from '../../shared/rate-limit.guard';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
 import { DB } from '../../db/db.module';
@@ -40,16 +42,22 @@ export class OrderingController {
     @Inject(SETTLEMENT_PROVIDER) private readonly settlement: SettlementProvider,
   ) {}
 
+  // Rate-limited (Phase 3 bot defense) — holds are the cheapest endpoint to abuse (inventory
+  // griefing), so a slightly looser per-IP limit than orders. Limits are per API instance.
   @Post('holds')
   @HttpCode(200)
+  @UseGuards(new RateLimitGuard({ limit: 20, windowMs: 60_000 }))
   @UseInterceptors(IdempotencyInterceptor)
   async createHold(@Body() body: { eventId?: string; lines?: HoldLineDto[] }) {
     if (!body?.eventId) throw new BadRequestException('eventId is required');
     return this.ordering.createHold({ eventId: body.eventId, lines: body.lines ?? [] });
   }
 
+  // Rate-limited tighter than holds — each order creates a Stripe PaymentIntent (a real,
+  // costlier side effect), so we cap creation attempts per IP harder.
   @Post('orders')
   @HttpCode(200)
+  @UseGuards(new RateLimitGuard({ limit: 10, windowMs: 60_000 }))
   @UseInterceptors(IdempotencyInterceptor)
   async createOrder(
     @Req() req: RequestWithPrincipal,

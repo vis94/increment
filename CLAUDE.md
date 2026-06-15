@@ -149,11 +149,15 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   staging** (real signed Stripe webhooks: success + decline + RESERVED flip); the
   **true-parallel oversell test passes in CI** against server Postgres (gap 5). **Merged to
   `main`** via PR #1 (merge commit `617f638`).
-- **Phase 3 — Catalog, discovery & buyer checkout UI** — ✅ `catalog` module (authoring/publish),
+- **Phase 3 — Catalog, discovery & buyer checkout UI** — ✅ `catalog` (authoring/publish),
   ✅ `discovery` (public event pages), ✅ checkout pricing (promo codes + sales tax, ADR-011),
-  ✅ `apps/web` (organizer dashboard + guest checkout w/ Stripe PaymentElement). **Remaining:**
-  rate limiting / bot defense on `/holds`+`/orders`; organizer team mgmt. On branch
-  `phase-3-catalog`.
+  ✅ `apps/web` (organizer dashboard + guest checkout w/ Stripe PaymentElement), ✅ rate limiting
+  on `/holds`+`/orders` (`shared/rate-limit.guard.ts` — in-memory per-instance; Redis-backed later
+  per ADR-003). **Merged to `main`** via PR #2 (merge `191b45d`); rate-limit/cleanup follow-up on
+  `phase-3-rate-limiting`. **Deferred to Phase 6:** organizer team management (invite staff —
+  `organization_invitations` schema exists, flow unbuilt; pairs with admin-invite onboarding).
+  **Remaining to fully close:** staging deploy live-verify (Render API + Vercel web up; organizer
+  signup → publish → guest purchase e2e — the Phase 3 exit criterion).
 - **Phase 4 — Fulfillment** — signed-QR tickets, email delivery, offline door scan (needs KMS);
   door-staff scanner accounts.
 - **Phase 5 — Money ops** — Connect KYC/onboarding (`charges_enabled` gating), payouts,
@@ -167,8 +171,10 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   security review. See the plan for exit criteria and the pre-launch checklist.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
-**Phases 0–2 are merged on `main`** (Phase 2 via PR #1). Phase 3 (catalog + web UI) is next —
-branch off `main`.
+**Phases 0–3 are merged on `main`** (Phase 2 via PR #1, Phase 3 via PR #2). Phase 3 is code-complete
+and being live-verified on staging; **Phase 4 — Fulfillment is next** (branch off `main`; needs the
+KMS account). See the project memory (`memory/`) for the in-flight deploy/verify state and the
+deferred follow-ups so a new session resumes without losing context.
 
 ## How to work here
 
