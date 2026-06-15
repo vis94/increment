@@ -13,18 +13,22 @@ module.exports = {
       name: 'stripe-only-in-settlement',
       severity: 'error',
       comment:
-        'HR-1: the Stripe SDK may be imported ONLY inside the settlement module. ' +
-        'Everything else goes through the SettlementProvider interface.',
-      from: { pathNot: 'apps/api/src/modules/settlement(/|$)' },
+        'HR-1: the BACKEND Stripe SDK may be imported ONLY inside the settlement module. ' +
+        'Everything else goes through the SettlementProvider interface. (apps/web uses the ' +
+        'separate browser packages @stripe/stripe-js / @stripe/react-stripe-js — sanctioned ' +
+        'PCI minimization via PaymentElement; they never see the secret key.)',
+      from: { path: 'apps/api/', pathNot: 'apps/api/src/modules/settlement(/|$)' },
       to: { path: 'node_modules/stripe/' },
     },
     {
       name: 'clerk-only-in-identity',
       severity: 'error',
       comment:
-        'HR-7: the Clerk SDK may be imported ONLY inside the identity module. ' +
-        'Authorization decisions are made by our RBAC, not the auth provider.',
-      from: { pathNot: 'apps/api/src/modules/identity(/|$)' },
+        'HR-7: in the BACKEND the Clerk SDK may be imported ONLY inside the identity module; ' +
+        'authorization decisions are made by our RBAC, not the auth provider. apps/web uses ' +
+        '@clerk/nextjs for the login UI/session cookie (ADR-008) — that is authentication ' +
+        'chrome, not authorization, and is deliberately allowed.',
+      from: { path: 'apps/api/', pathNot: 'apps/api/src/modules/identity(/|$)' },
       to: { path: 'node_modules/@clerk/' },
     },
   ],
