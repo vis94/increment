@@ -57,26 +57,37 @@ export class StripeConnectProvider implements SettlementProvider {
   async calculateTax(input: CalculateTaxInput): Promise<TaxResult> {
     if (!input.address?.country || input.taxableAmountCents <= 0) return { taxCents: 0 };
 
-    const calc = await this.stripe.tax.calculations.create({
-      currency: input.currency.toLowerCase(),
-      line_items: [
-        {
-          amount: input.taxableAmountCents,
-          reference: input.reference,
-          tax_behavior: 'exclusive', // tax is added on top of the ticket price
+    try {
+      const calc = await this.stripe.tax.calculations.create({
+        currency: input.currency.toLowerCase(),
+        line_items: [
+          {
+            amount: input.taxableAmountCents,
+            reference: input.reference,
+            tax_behavior: 'exclusive', // tax is added on top of the ticket price
+          },
+        ],
+        customer_details: {
+          address: {
+            country: input.address.country,
+            postal_code: input.address.postalCode,
+            state: input.address.state,
+          },
+          address_source: 'billing',
         },
-      ],
-      customer_details: {
-        address: {
-          country: input.address.country,
-          postal_code: input.address.postalCode,
-          state: input.address.state,
-        },
-        address_source: 'billing',
-      },
-    });
-
-    return { taxCents: calc.tax_amount_exclusive, taxCalculationId: calc.id ?? undefined };
+      });
+      return { taxCents: calc.tax_amount_exclusive, taxCalculationId: calc.id ?? undefined };
+    } catch (e) {
+      // Never block a sale because tax calculation is unavailable — e.g. Stripe Tax isn't
+      // activated on the account, or a transient Tax API error. Degrade to $0 tax and log loudly:
+      // the organizer is seller-of-record and remits (ADR-011), and under-collection surfaces via
+      // the Phase 5 sales-tax-collected report, not by failing checkout. (Revisit for jurisdictions
+      // that require strict at-sale collection.)
+      this.log.warn(
+        `tax calculation unavailable for ${input.reference}; proceeding with $0 tax: ${(e as Error).message}`,
+      );
+      return { taxCents: 0 };
+    }
   }
 
   verifyWebhook(rawBody: Buffer | string, signature: string | undefined): SettlementEvent {
