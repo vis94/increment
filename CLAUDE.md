@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 built to grow toward festival-scale onsales). This is **production software handling real
 money and PII**, with committed paying customers. Correctness and money-safety outrank speed.
 
-**`docs/architecture.md` is the canonical source of truth** — 10 ADRs, 8 invariants
+**`docs/architecture.md` is the canonical source of truth** — 12 ADRs, 9 invariants
 (`INV-*`), 8 hard rules (`HR-*`), the bounded contexts (§4), and the detailed checkout saga
 (§7). **Read it before changing anything.** `docs/deployment.md` covers the cloud topology.
 The full phased roadmap lives in the plan file (see "Roadmap & status" below).
@@ -24,7 +24,12 @@ easily broken by accident:
 - **HR-1 / HR-7** — The **Stripe SDK may be imported only in `modules/settlement`**; the
   **Clerk SDK only in `modules/identity`**. Everything else goes through the
   `SettlementProvider` / `IdentityProvider` interfaces. CI import-lint
-  (`.dependency-cruiser.cjs`) fails the build on violations.
+  (`.dependency-cruiser.cjs`) fails the build on violations. (**Stripe Tax** counts as the
+  Stripe SDK — ADR-011 sales-tax calc/collect stays inside `settlement`.)
+- **INV-9** — Every privileged admin/support action (refund, fee change, org suspension,
+  impersonation, manual ticket issuance, PII export/delete) is written to the **append-only
+  audit log**. Admin/support surfaces act on other contexts only via their providers (HR-2),
+  never new tables (ADR-012).
 - **HR-2** — No module reads/writes another module's tables. Use the module's public
   provider or a domain event.
 - **HR-4** — Never call Stripe (or any network service) inside an open Postgres transaction.
@@ -120,7 +125,7 @@ apps/api/          NestJS modular monolith + Drizzle (the backend; built so far)
   src/modules/*    one folder per bounded context
   src/db/          schema, migrations, client, migrate, seed
   src/shared/      Money, errors, Queue interface
-apps/web/          Next.js (buyer + organizer UI) — Phase 3, not built yet
+apps/web/          Next.js (buyer + organizer UI) — Phase 3, built; talks to the API via /api/* proxy
 packages/contracts shared DTOs/types — planned
 docs/              architecture.md (source of truth), deployment.md
 ```
@@ -144,9 +149,22 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   staging** (real signed Stripe webhooks: success + decline + RESERVED flip); the
   **true-parallel oversell test passes in CI** against server Postgres (gap 5). **Merged to
   `main`** via PR #1 (merge commit `617f638`).
-- **Phases 3–6** — catalog + web UI; fulfillment (tickets/QR/scan); money ops (payouts,
-  reconciliation); hardening + launch gates. See the plan for exit criteria and the
-  pre-launch checklist.
+- **Phase 3 — Catalog, discovery & buyer checkout UI** — ✅ `catalog` module (authoring/publish),
+  ✅ `discovery` (public event pages), ✅ checkout pricing (promo codes + sales tax, ADR-011),
+  ✅ `apps/web` (organizer dashboard + guest checkout w/ Stripe PaymentElement). **Remaining:**
+  rate limiting / bot defense on `/holds`+`/orders`; organizer team mgmt. On branch
+  `phase-3-catalog`.
+- **Phase 4 — Fulfillment** — signed-QR tickets, email delivery, offline door scan (needs KMS);
+  door-staff scanner accounts.
+- **Phase 5 — Money ops** — Connect KYC/onboarding (`charges_enabled` gating), payouts,
+  reconciliation, refunds/cancellations + disputes, organizer reporting (incl. **sales-tax-collected
+  report**, ADR-011).
+- **Phase 6 — Admin, support & trust tooling** — platform-admin console (suspend/ban, fee
+  overrides, fraud queue), **admin-initiated organizer onboarding** (invite + claim; owner still
+  self-completes KYC), CS dashboard (lookup/refund/reissue/transfer), **append-only audit log**
+  (INV-9, ADR-012), buyer self-service / my-tickets, GDPR/CCPA DSAR.
+- **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
+  security review. See the plan for exit criteria and the pre-launch checklist.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–2 are merged on `main`** (Phase 2 via PR #1). Phase 3 (catalog + web UI) is next —

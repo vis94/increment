@@ -41,7 +41,7 @@ test('concurrent holds on the contended row never oversell (INV-1)', { skip }, a
     .returning({ id: events.id });
   const [tt] = await db
     .insert(ticketTypes)
-    .values({ eventId: event.id, organizationId: org.id, name: 'GA', priceCents: 5000, currency: 'USD' })
+    .values({ eventId: event.id, organizationId: org.id, name: 'GA', priceCents: 5000, currency: 'USD', quantityTotal: TOTAL })
     .returning({ id: ticketTypes.id });
   await db.insert(ticketInventory).values({ ticketTypeId: tt.id, total: TOTAL, sold: 0, held: 0 });
 

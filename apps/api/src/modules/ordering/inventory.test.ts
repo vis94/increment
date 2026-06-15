@@ -33,7 +33,7 @@ async function seed(db: Awaited<ReturnType<typeof createTestDb>>['db'], total: n
     .returning({ id: events.id });
   const [tt] = await db
     .insert(ticketTypes)
-    .values({ eventId: event.id, organizationId: org.id, name: 'GA', priceCents: PRICE, currency: 'USD' })
+    .values({ eventId: event.id, organizationId: org.id, name: 'GA', priceCents: PRICE, currency: 'USD', quantityTotal: total })
     .returning({ id: ticketTypes.id });
   await db.insert(ticketInventory).values({ ticketTypeId: tt.id, total, sold: 0, held: 0 });
   return { orgId: org.id, userId: user.id, eventId: event.id, ttId: tt.id };

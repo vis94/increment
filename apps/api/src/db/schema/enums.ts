@@ -34,3 +34,27 @@ export const refundStatus = pgEnum('refund_status', ['PENDING', 'SUCCEEDED', 'FA
 // Fulfillment (ADR-009)
 export const ticketStatus = pgEnum('ticket_status', ['ISSUED', 'REDEEMED', 'REVOKED']);
 export const signingKeyStatus = pgEnum('signing_key_status', ['ACTIVE', 'RETIRED']);
+// Append-only door scan outcome (INV-8). Every scan attempt is logged, including rejects,
+// so duplicate/invalid scans are auditable for staff review.
+export const scanResult = pgEnum('scan_result', ['ADMITTED', 'DUPLICATE', 'REVOKED', 'INVALID']);
+
+// Catalog — discounts/promo codes (marketing). value is basis points for PERCENT, cents for FIXED.
+export const discountType = pgEnum('discount_type', ['PERCENT', 'FIXED']);
+export const discountStatus = pgEnum('discount_status', ['ACTIVE', 'DISABLED']);
+
+// Identity — org/staff invitations (staff onboarding + admin-invite-organizer, ADR-012).
+export const invitationStatus = pgEnum('invitation_status', ['PENDING', 'ACCEPTED', 'REVOKED', 'EXPIRED']);
+
+// Settlement — disputes/chargebacks (Stripe charge.dispute.*) and payouts to organizers (Phase 5).
+export const disputeStatus = pgEnum('dispute_status', ['NEEDS_RESPONSE', 'UNDER_REVIEW', 'WON', 'LOST']);
+export const payoutStatus = pgEnum('payout_status', ['PENDING', 'IN_TRANSIT', 'PAID', 'FAILED']);
+
+// Notifications — delivery log (email/SMS) for support debugging ("did the ticket email send?").
+export const notificationChannel = pgEnum('notification_channel', ['EMAIL', 'SMS']);
+export const notificationStatus = pgEnum('notification_status', [
+  'QUEUED',
+  'SENT',
+  'DELIVERED',
+  'BOUNCED',
+  'FAILED',
+]);

@@ -6,4 +6,6 @@ export * from './catalog';
 export * from './ordering';
 export * from './settlement';
 export * from './fulfillment';
+export * from './notifications';
+export * from './audit';
 export * from './outbox';

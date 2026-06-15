@@ -54,7 +54,14 @@ export class OrderingController {
   async createOrder(
     @Req() req: RequestWithPrincipal,
     @Headers('idempotency-key') idempotencyKey: string,
-    @Body() body: { holdGroupId?: string; email?: string; name?: string },
+    @Body()
+    body: {
+      holdGroupId?: string;
+      email?: string;
+      name?: string;
+      code?: string; // promo / discount code
+      address?: { country?: string; postalCode?: string; state?: string }; // billing, for sales tax
+    },
   ) {
     if (!body?.holdGroupId) throw new BadRequestException('holdGroupId is required');
 
@@ -68,7 +75,13 @@ export class OrderingController {
       buyerId = guest.id;
     }
 
-    return this.ordering.createOrder({ holdGroupId: body.holdGroupId, buyerId, idempotencyKey });
+    return this.ordering.createOrder({
+      holdGroupId: body.holdGroupId,
+      buyerId,
+      idempotencyKey,
+      code: body.code,
+      address: body.address ?? null,
+    });
   }
 
   // Stripe → us (HR-5). The body is verified by signature against the raw bytes (HR-1: the

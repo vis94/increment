@@ -241,6 +241,58 @@ scale. **Redis is managed.** Single region (US) for v1.
 the single-region/single-writer inventory constraint while serving global reads via Vercel's
 CDN and Postgres read replicas. Swappable later (e.g. to AWS) without app changes.
 
+### ADR-011: Sales tax — calculate & collect via Stripe Tax; organizer remits (Connect seller-of-record)
+
+**Decision.** The platform **calculates** US sales/use tax on taxable ticket sales at checkout
+using **Stripe Tax** (invoked only inside `settlement` — HR-1), **displays** it as a separate,
+server-computed line (INV-5), and **collects** it as part of the destination charge. Under Stripe
+Connect the connected **organizer is the seller / merchant of record**, so the collected tax
+settles to the organizer, who is responsible for filing and remittance. The platform provides each
+organizer a **tax-collected report** (per event / period). The platform does **not** remit tax on
+organizers' behalf, run a tax ledger, or take on MoR / money-transmitter machinery in v1.
+
+**Rationale.** Taxability of admissions varies by state and jurisdiction; a calculation provider
+(Stripe Tax) avoids hand-maintaining rate tables, while keeping **remittance with the
+seller-of-record** matches the Connect liability model (ADR-002) and avoids the compliance burden
+that only pays off at MoR scale. Calculation + collection + reporting is the right v1 line; full
+remittance automation is an MoR-era capability.
+
+**Consequences.** Stripe Tax enabled on PaymentIntents in `StripeConnectProvider`; tax stored per
+order (`tax_cents`) and surfaced in `organizer_earnings` / reporting; Phase 5 reconciliation covers
+tax collected vs Stripe. Taxable-vs-exempt is a **catalog** attribute on the event / ticket type.
+Organizer onboarding captures tax registration where required. **One genuinely legal call — the
+seller-of-record / remittance split — must be confirmed with counsel before launch.**
+
+### ADR-012: Admin & support surfaces operate via module providers; append-only audit log
+
+**Decision.** Platform-admin and customer-support capabilities are **not a new bounded context
+that owns data** — they are surfaces that act on the existing contexts strictly through those
+modules' **public providers / domain events** (HR-2): a support refund calls `settlement.refund`,
+never writes settlement tables; a suspension goes through an `identity` provider. Every privileged
+action is recorded in an **append-only audit log** (a shared cross-cutting concern): actor, action,
+target, tenant, timestamp, and before/after where relevant. **Support impersonation** of a buyer or
+organizer is explicit, time-boxed, permission-gated, and audit-logged.
+
+**Rationale.** Keeps module boundaries intact while adding operational reach. The audit log is a
+money + PII compliance requirement (disputes/chargebacks, GDPR/CCPA, internal-abuse defense) and
+feeds the Phase 7 security review. Building admin/support on the same providers features use means
+no privileged back-door around the invariants.
+
+**Consequences.** New permission keys (e.g. `org:create`, `org:invite`, `org:suspend`,
+`refund:issue`, `support:impersonate`, `pii:read`) join the catalog (INV-6); admin/support UI lives
+in `apps/web` behind `platform.admin` / support roles. **Buyer self-service** (order lookup,
+my-tickets, transfer, refund request) rides the `identity` GUEST→REGISTERED model (§4.2, INV-7).
+GDPR/CCPA data-subject export/delete and data-retention enforcement are `identity`/support
+capabilities. See INV-9.
+
+**Admin-initiated organizer onboarding.** Alongside self-serve org signup (`POST /orgs`), an admin
+may **create an org and email-invite its owner** to claim it, via a token-based
+`organization_invitation` (owned by `identity`). Claiming binds the invitee's Clerk identity to an
+`org.owner` membership — the same convergent model as buyer claim/merge (§4.2). The invited owner
+still completes their **own** Stripe Connect KYC; admins do **not** bypass `charges_enabled` (no
+money moves until Stripe clears the account). This keeps the marketplace self-serve by default while
+allowing white-glove onboarding of larger organizers.
+
 ---
 
 ## 4. Bounded Contexts (Modules)
@@ -258,6 +310,13 @@ is via injected interfaces + domain events.
 | **Fulfillment** | issued tickets, QR/barcodes, transfers, door scan/validation | Post-purchase + scanning app. Extraction seam. |
 | **Notifications** | email/SMS confirmations, reminders | Async, queue + workers. Extraction seam. |
 | **Discovery** | public search, event pages, SEO | Read-optimized. Extraction seam. |
+
+> **Operational surfaces (not data-owning contexts).** The **platform-admin console** and
+> **customer-support dashboard** own no tables. They act on the contexts above strictly through
+> those modules' public providers / events (HR-2) — a support refund calls `settlement.refund`; a
+> suspension goes through `identity`. Every privileged action is written to a shared **append-only
+> audit log** (INV-9, ADR-012). **Buyer self-service** (order lookup, my-tickets, transfer, refund
+> request) rides the `identity` GUEST→REGISTERED model (§4.2). These ship in **Phase 6**.
 
 ### 4.1 Authorization model (RBAC)
 
@@ -389,15 +448,34 @@ creep in. Implement exactly to this spec.
 ### 7.1 Inventory data model (the contended row)
 
 ```
-ticket_type      ( id, event_id, name, price_cents, currency, ... )
+ticket_type      ( id, event_id, name, price_cents, currency, taxable, ... )
 ticket_inventory ( ticket_type_id PK→ticket_type, total INT, sold INT, held INT )
    -- available is DERIVED: total - sold - held   (never stored)
    -- ONE row per ticket type = the row that gets hot for a hot event
 hold        ( id, hold_group_id, ticket_type_id, qty, status, expires_at, ... )
-order       ( id, hold_group_id, buyer_id, status, amount_cents, fee_cents,
-              currency, payment_intent_id, idempotency_key, ... )
-organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents )
+order       ( id, hold_group_id, buyer_id, status,
+              subtotal_cents, discount_cents, tax_cents, fee_cents, amount_cents,  -- full breakdown, stored not derived
+              currency, discount_code_id, utm_*, payment_intent_id, idempotency_key, ... )
+   -- CHECK: amount_cents = subtotal_cents - discount_cents + tax_cents + fee_cents  (money-integrity guard)
+order_events ( id, order_id, type, from_status, to_status, actor_user_id, ... )  -- append-only lifecycle trail
+organizer_earnings ( order_id, organizer_id, gross_cents, fee_cents, net_cents, tax_cents )
 ```
+
+**Business & operational tables (beyond the hot path).** The schema also carries the data a real
+ticketing business needs for reporting, support, and compliance — built up-front so nothing needs
+back-filling later:
+- **Attendee vs buyer.** `tickets` records the purchaser (`buyer_id`) *and* the holder
+  (`attendee_name/email/user_id`) — one buyer, many attendees, and the basis for transfers. An
+  append-only **`ticket_scans`** log records every door scan (admit *and* reject), so "who actually
+  checked in" and offline first-scan-wins reconciliation (INV-8) have a source of truth.
+- **Marketing.** **`discount_codes`** (+ ticket-type applicability) and **`discount_redemptions`**
+  give organizers promo codes with caps and per-code attribution; `orders.utm_*` captures channel.
+- **Money & tax.** Per-order/-line **`tax_cents`** (ADR-011), payment card metadata
+  (brand/last4/country, non-PCI) for support/fraud, **`disputes`** (chargebacks) and **`payouts`**
+  for the books, and `refunds.initiated_by_user_id` for attribution.
+- **Trust & ops.** Append-only **`audit_log`** (INV-9), a **`notifications`** delivery log (did the
+  ticket email send?), **`organization_invitations`** (staff + admin-invite-organizer), and
+  user-level **`phone` / marketing consent / soft-delete + anonymization** (DSAR, Phase 6).
 
 ### 7.2 Idempotency mechanisms (use all three)
 
@@ -510,8 +588,10 @@ interface SettlementProvider {
   verification.
 
 **Cannot be fully hidden by the interface (real product/legal leaks, build only at MoR
-adoption):** fund custody + double-entry ledger, chargeback liability, tax (1099-K, sales
-tax), refund timing, money-transmitter licensing.
+adoption):** fund custody + double-entry ledger, chargeback liability, tax **remittance/filing**
+(1099-K; sales-tax *filing*), refund timing, money-transmitter licensing. *(Sales-tax
+**calculation + collection** is in v1 via ADR-011 — the seller-of-record organizer remits; only
+filing/remittance machinery is MoR-era.)*
 
 ---
 
@@ -549,12 +629,17 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 - **INV-8** — A ticket is redeemable **at most once**. Online redemption is an atomic
   check-and-set; offline redemptions reconcile **first-scan-wins**, with later duplicates
   flagged for review. (ADR-009)
+- **INV-9** — Every privileged or money-/PII-affecting action taken through an admin or support
+  surface (refund, fee change, organizer suspension, impersonation, manual ticket issuance, PII
+  export/delete) is recorded in the **append-only audit log**. (ADR-012)
 - **HR-1** — **The Stripe SDK may be called ONLY inside the `settlement` module.** No
   exceptions.
 - **HR-2** — No module reads/writes another module's tables directly. Use its public
   interface or domain events.
-- **HR-3** — Do not build MoR machinery (ledger, payout engine, tax, custom KYC) until
-  explicitly decided. Build only the interface + Connect adapter + earnings record.
+- **HR-3** — Do not build MoR machinery (ledger, payout engine, **tax remittance/filing**,
+  custom KYC) until explicitly decided. Build only the interface + Connect adapter + earnings
+  record. *(Sales-tax **calculation + collection** is in scope via ADR-011 — Stripe Tax inside
+  `settlement`; only remittance/filing stays deferred.)*
 - **HR-4** — **Never call Stripe (or any network service) inside an open Postgres
   transaction.** Commit DB work, then make the network call, then record the result.
 - **HR-5** — Order/payment finalization is driven by the **Stripe webhook**, never solely
@@ -587,6 +672,88 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-15 — Phase 3 (in progress) — **`apps/web` (Next.js buyer + organizer UI)** built over
+  the finished Phase 3 APIs. **Buyer flow** (public, guest §4.2): SSR marketplace listing (`/`,
+  resilient to API hiccups) + event page (`/e/:orgSlug/:eventSlug`) with live availability →
+  `TicketPurchase` client drives holds → orders (server-priced, INV-5) → **Stripe PaymentElement**
+  (PCI minimization — card data never hits our servers) with a clearly-marked dev fallback that
+  posts the Fake provider's webhook → `/checkout/complete`. **Organizer dashboard** (Clerk-gated):
+  org list/create, event authoring, ticket types, publish — authed via the Clerk session JWT as a
+  Bearer token the API validates (HR-7) and resolves through OUR RBAC (INV-6). Wiring: same-origin
+  `/api/*` rewrite proxies to the NestJS API (no CORS); `/me` extended with org names. **Clerk is
+  fully optional** — a single server-side gate (both keys) mounts ClerkProvider/middleware only
+  when configured, so a missing/partial Clerk config degrades to the public guest experience
+  instead of crashing (verified). Import-lint **scoped to `apps/api`** so the browser
+  `@clerk/nextjs` + `@stripe/*` packages (auth chrome / PaymentElement, ADR-008) don't trip
+  HR-1/HR-7; 188 modules cruised clean. Verified live: web+API boot, all surfaces 200, the `/api`
+  proxy reaches the API, RBAC still gates authoring. Remaining in Phase 3: rate limiting on
+  `/holds`+`/orders`. (Full data happy-path e2e is gated on a running Postgres — covered by the 51
+  API tests meanwhile.)
+- 2026-06-12 — Phase 3 (in progress) — **checkout pricing: promo codes + sales tax**. The saga now
+  computes the full money breakdown server-side (INV-5): **discount** (catalog `resolveDiscount` —
+  validates active/window/event/applicability/caps, computes PERCENT/FIXED reduction; redemption
+  recorded in-tx via `recordRedemption` with a **race-safe `times_redeemed` cap guard**, atomic with
+  order creation), **platform fee on the post-discount base**, and **sales tax** (ADR-011) via a new
+  `SettlementProvider.calculateTax` seam — Stripe Tax in the real provider (HR-1, called outside the
+  tx HR-4), Fake provider with a configurable rate for tests. Tax is applied to the taxable,
+  post-discount portion (`ticket_types.taxable`; discount allocated proportionally; no address ⇒ no
+  nexus ⇒ no tax). Orders persist `discount/tax/discount_code_id`; `organizer_earnings` records
+  post-discount gross/net + tax; `POST /orders` accepts `code` + billing `address`. The
+  `orders_amount_breakdown` CHECK (amount = subtotal − discount + tax + fee) is now exercised across
+  combinations by a **property test**. 9 new tests (51 total, 1 parallel skipped); typecheck,
+  import-lint, build, boot green. Real Stripe Tax verified live later (like `createCharge`).
+- 2026-06-12 — Phase 3 (in progress) — **`discovery` module** built (public, read-optimized).
+  Unauthenticated buyer reads: `GET /events` (PUBLISHED only, paginated ≤100, soonest-first, with
+  org + cheapest-active-tier "from" price) and `GET /e/:orgSlug/:eventSlug` (full event page with
+  **live per-tier availability** and sold-out flags; DRAFT/unknown → 404, existence not leaked;
+  HIDDEN tiers omitted). Owns no tables — composes the public read seams (HR-2): the extended
+  `CatalogProvider` (`listPublishedEvents`/`getEventBySlug`/`getTicketTypesForEvents`), identity's
+  `getPublicOrganization*`, and ordering's new `getAvailability` (availability without touching
+  `ticket_inventory` directly). 5 new tests (42 total, 1 parallel skipped); typecheck, import-lint,
+  build, and live boot (routes mapped, `GET /events` public) green.
+- 2026-06-12 — Phase 3 (in progress) — **`catalog` module** built (branch `phase-3-catalog`).
+  `CatalogService` (authoring: create/update/list events + ticket types, `publishEvent`) with
+  every method **tenant-scoped** (INV-3, a `loadOwnedEvent` ownership check distinct from the RBAC
+  guard) and **server-side money/capacity validation** (INV-5). Added `ticket_types.quantity_total`
+  (authored capacity; migration `0004`, expand/contract-backfilled from live inventory); **publish
+  seeds `ticket_inventory`** from it (INV-1) and is idempotent (`onConflictDoNothing`), with new
+  tiers on a live event seeded immediately and capacity never lowerable below sold+held.
+  `CatalogController` exposes org-scoped routes under `/orgs/:orgId/events` behind
+  `EVENT_CREATE/EVENT_PUBLISH/EVENT_VIEW` (INV-6). Introduced the **`CatalogProvider` seam** and
+  refactored `ordering` to read events/ticket-types through it instead of catalog's tables —
+  closing the documented HR-2 shortcut (the org/connected-account read remains a noted identity-seam
+  follow-up). 8 new tests (37 total, 1 parallel skipped); typecheck, import-lint, `nest build`, and a
+  live boot (all routes mapped, RBAC returns 401 unauthenticated) green. Still in Phase 3: discovery
+  (public event pages), `apps/web` (organizer + buyer UI), promo/comp codes, sales-tax display,
+  rate limiting.
+- 2026-06-11 — Data-model build-out ahead of Phase 3 (schema + migration `0003`, money-path code,
+  tests — all green). A pre-Phase-3 review hardened the schema for the full business, not just the
+  hot path. **Orders** gained a stored money breakdown (`subtotal/discount/tax/fee/amount`) with a
+  CHECK enforcing `amount = subtotal − discount + tax + fee` (money-integrity), `discount_code_id`,
+  and `utm_*`; **`order_events`** appends a lifecycle trail on every transition (created/paid/
+  payment_failed — wired into `inventory.ts`). **Sales tax** (ADR-011) columns added
+  (`orders/order_items/organizer_earnings.tax_cents`, `ticket_types.taxable`). **Marketing:**
+  `discount_codes` (+ `discount_code_ticket_types`, `discount_redemptions`). **Attendee vs buyer:**
+  `tickets.attendee_*` + append-only `ticket_scans` (every admit/reject, INV-8). **Money ops:**
+  `payments` card metadata (brand/last4/country, non-PCI) + `provider_charge_id` +
+  `processing_fee_cents`, `disputes`, `payouts`, `refunds.initiated_by_user_id`. **Trust/ops:**
+  `audit_log` (INV-9), `notifications` delivery log, `organization_invitations`, and
+  `users.phone/marketing_consent/deleted_at/anonymized_at` (DSAR). Migration backfills
+  `orders.subtotal_cents = amount − fee` for pre-existing rows before the CHECK (expand/contract).
+  29 tests (2 new); typecheck + import-lint green. Most tables are populated by their owning phase
+  (3–6); they exist now so the model is stable and back-fill-free.
+- 2026-06-11 — Roadmap re-sequence + scope decisions (planning — no code yet). Added **ADR-011**
+  (sales tax: calculate + collect via **Stripe Tax** inside `settlement`; the Connect
+  seller-of-record organizer remits; platform reports tax collected — HR-3 carved so only
+  remittance/filing stays deferred). Added **ADR-012** (admin & support surfaces act on existing
+  contexts via their providers, never new tables, with an **append-only audit log**; impersonation
+  is gated/time-boxed/logged) and **INV-9** (privileged admin/support actions are audit-logged).
+  §4 gains an operational-surfaces note; §8 reconciles the tax leak. Roadmap gains **Phase 6 —
+  Admin, support & trust tooling** (platform-admin console, CS dashboard, audit log, buyer
+  self-service/my-tickets, GDPR/CCPA DSAR) and renumbers Hardening to **Phase 7**; cross-cutting
+  gaps (promo/comp codes, timezones, disputes/chargebacks, email deliverability, accessibility,
+  organizer team mgmt) fold into Phases 3–5. Now **12 ADRs, 9 invariants, 8 hard rules**. See the
+  plan file + CLAUDE.md.
 - 2026-06-11 — Phase 2 hardening — implemented the §6 **RESERVED** hold state (it was specced
   but missing in code). Previously a hold backing a `PENDING_PAYMENT` order stayed `ACTIVE`
   with its original 10-min timer, so the sweeper could release it mid-payment; a later

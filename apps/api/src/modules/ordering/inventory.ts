@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import {
   ticketInventory,
@@ -6,6 +6,7 @@ import {
   holds,
   orders,
   orderItems,
+  orderEvents,
 } from '../../db/schema/ordering';
 import { organizerEarnings, payments } from '../../db/schema/settlement';
 import { enqueueInTx } from '../../shared/queue/outbox';
@@ -58,6 +59,35 @@ export class HoldExpiredError extends Error {
 export interface HoldLine {
   ticketTypeId: string;
   qty: number;
+}
+
+export interface Availability {
+  total: number;
+  sold: number;
+  held: number;
+  available: number; // total - sold - held (never stored)
+}
+
+/**
+ * Public availability read seam (HR-2) — lets the discovery context show live "X left" / sold-out
+ * without touching ordering's `ticket_inventory` table. Returns a map keyed by ticket type id;
+ * a type with no inventory row (unpublished) is simply absent from the map.
+ */
+export async function getAvailability(
+  db: AnyDb,
+  ticketTypeIds: string[],
+): Promise<Map<string, Availability>> {
+  if (ticketTypeIds.length === 0) return new Map();
+  const rows = await db
+    .select()
+    .from(ticketInventory)
+    .where(inArray(ticketInventory.ticketTypeId, ticketTypeIds));
+  return new Map(
+    rows.map((r) => [
+      r.ticketTypeId,
+      { total: r.total, sold: r.sold, held: r.held, available: r.total - r.sold - r.held },
+    ]),
+  );
 }
 
 /**
@@ -133,7 +163,13 @@ export async function createOrderForHoldGroup(
     currency: string;
     idempotencyKey: string;
     feeCents: number;
+    discountCents?: number;
+    taxCents?: number;
+    discountCodeId?: string | null;
     lines: OrderLine[];
+    // Optional hook to record a promo-code redemption atomically within the order tx (HR-2: the
+    // catalog module supplies this; ordering just runs it). Throwing rolls the whole order back.
+    recordRedemption?: (tx: AnyDb, orderId: string) => Promise<void>;
   },
 ): Promise<{ id: string; amountCents: number }> {
   return db.transaction(async (tx) => {
@@ -151,7 +187,11 @@ export async function createOrderForHoldGroup(
     }
 
     const faceCents = params.lines.reduce((sum, l) => sum + l.qty * l.unitPriceCents, 0);
-    const amountCents = faceCents + params.feeCents; // buyer pays face + fee
+    // Money breakdown (stored, not derived). All parts are server-computed (INV-5); the DB CHECK
+    // orders_amount_breakdown guarantees amount = subtotal − discount + tax + fee on write.
+    const discountCents = params.discountCents ?? 0;
+    const taxCents = params.taxCents ?? 0;
+    const amountCents = faceCents - discountCents + taxCents + params.feeCents;
 
     const [order] = await tx
       .insert(orders)
@@ -161,12 +201,24 @@ export async function createOrderForHoldGroup(
         organizationId: params.organizationId,
         eventId: params.eventId,
         status: 'PENDING_PAYMENT',
-        amountCents,
+        subtotalCents: faceCents,
+        discountCents,
+        taxCents,
         feeCents: params.feeCents,
+        amountCents,
+        discountCodeId: params.discountCodeId ?? null,
         currency: params.currency,
         idempotencyKey: params.idempotencyKey,
       })
       .returning({ id: orders.id });
+
+    // Record the promo-code redemption atomically with the order (cap guard may throw → rollback).
+    if (params.recordRedemption) await params.recordRedemption(tx, order.id);
+
+    // Append-only lifecycle trail (support/debugging).
+    await tx
+      .insert(orderEvents)
+      .values({ orderId: order.id, type: 'created', toStatus: 'PENDING_PAYMENT' });
 
     for (const line of params.lines) {
       await tx.insert(orderItems).values({
@@ -177,13 +229,17 @@ export async function createOrderForHoldGroup(
       });
     }
 
-    // INV-4 — recorded on every order regardless of payment model.
+    // INV-4 — recorded on every order regardless of payment model. The organizer's revenue is the
+    // post-discount ticket value (they absorb the discount); the platform fee is charged on top, so
+    // net == gross. Tax is collected here but is a pass-through the organizer remits (ADR-011).
+    const organizerRevenue = faceCents - discountCents;
     await tx.insert(organizerEarnings).values({
       orderId: order.id,
       organizationId: params.organizationId,
-      grossCents: faceCents,
+      grossCents: organizerRevenue,
       feeCents: params.feeCents,
-      netCents: faceCents, // fee charged on top; organizer keeps face value
+      netCents: organizerRevenue,
+      taxCents,
       currency: params.currency,
     });
 
@@ -304,6 +360,14 @@ export async function markOrderPaid(
       })
       .onConflictDoNothing({ target: payments.providerPaymentIntentId });
 
+    await tx.insert(orderEvents).values({
+      orderId,
+      type: 'paid',
+      fromStatus: 'PENDING_PAYMENT',
+      toStatus: 'PAID',
+      metadata: { paymentIntentId: payment.paymentIntentId },
+    });
+
     // HR-6 — enqueued transactionally with the PAID write. Never issue tickets before this.
     await enqueueInTx(tx, JOB.ISSUE_TICKETS, { orderId });
     await enqueueInTx(tx, JOB.SEND_CONFIRMATION, { orderId });
@@ -344,6 +408,14 @@ export async function markOrderPaymentFailed(
         currency: order.currency,
       })
       .onConflictDoNothing({ target: payments.providerPaymentIntentId });
+
+    await tx.insert(orderEvents).values({
+      orderId,
+      type: 'payment_failed',
+      fromStatus: 'PENDING_PAYMENT',
+      toStatus: 'PAYMENT_FAILED',
+      metadata: { paymentIntentId: payment.paymentIntentId },
+    });
 
     return { changed: true };
   });

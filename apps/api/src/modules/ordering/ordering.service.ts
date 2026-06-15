@@ -10,15 +10,17 @@ import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { holdGroups, holds, orders } from '../../db/schema/ordering';
 import { processedWebhookEvents } from '../../db/schema/settlement';
-// NOTE: ordering reads catalog/identity tables directly here for pricing + the connected
-// account. When the catalog module lands (Phase 3) this should move behind a CatalogProvider
-// (HR-2); until then there is no provider to call. Documented, not silent.
-import { events, ticketTypes } from '../../db/schema/catalog';
+// Catalog data (events, ticket types, prices) is read through the CatalogProvider seam (HR-2),
+// never by touching catalog's tables. The organizations read below is the one remaining direct
+// cross-context read (the org's connected account + fee config) — that identity seam is a
+// follow-up cleanup, documented not silent.
 import { organizations } from '../../db/schema/identity';
+import { CATALOG_PROVIDER, type CatalogProvider } from '../catalog/catalog-provider';
 import {
   SETTLEMENT_PROVIDER,
   type SettlementEvent,
   type SettlementProvider,
+  type TaxAddress,
 } from '../settlement/settlement-provider';
 import {
   createHoldGroup,
@@ -38,6 +40,7 @@ export class OrderingService {
   constructor(
     @Inject(DB) private readonly db: PgDatabase<any, any, any>,
     @Inject(SETTLEMENT_PROVIDER) private readonly settlement: SettlementProvider,
+    @Inject(CATALOG_PROVIDER) private readonly catalog: CatalogProvider,
   ) {}
 
   // POST /holds — AVAILABLE → HELD (§7.3 phase 1). Validates the requested types belong to the
@@ -49,10 +52,7 @@ export class OrderingService {
     if (!params.eventId) throw new BadRequestException('eventId is required');
     if (!params.lines?.length) throw new BadRequestException('at least one line item is required');
 
-    const types = await this.db
-      .select()
-      .from(ticketTypes)
-      .where(eq(ticketTypes.eventId, params.eventId));
+    const types = await this.catalog.getTicketTypes(params.eventId);
     const byId = new Map(types.map((t) => [t.id, t]));
 
     for (const line of params.lines) {
@@ -80,6 +80,8 @@ export class OrderingService {
     holdGroupId: string;
     buyerId: string;
     idempotencyKey: string;
+    code?: string; // optional promo/discount code
+    address?: TaxAddress | null; // buyer billing address for sales-tax nexus (ADR-011)
   }): Promise<{ orderId: string; clientSecret: string; amountCents: number }> {
     const [group] = await this.db
       .select()
@@ -93,7 +95,7 @@ export class OrderingService {
       .where(eq(holds.holdGroupId, params.holdGroupId));
     if (groupHolds.length === 0) throw new NotFoundException('hold group has no holds');
 
-    const [event] = await this.db.select().from(events).where(eq(events.id, group.eventId));
+    const event = await this.catalog.getEvent(group.eventId);
     if (!event) throw new NotFoundException('event not found');
     const [org] = await this.db
       .select()
@@ -101,10 +103,7 @@ export class OrderingService {
       .where(eq(organizations.id, event.organizationId));
     if (!org) throw new NotFoundException('organization not found');
 
-    const types = await this.db
-      .select()
-      .from(ticketTypes)
-      .where(eq(ticketTypes.eventId, group.eventId));
+    const types = await this.catalog.getTicketTypes(group.eventId);
     const priceById = new Map(types.map((t) => [t.id, t.priceCents]));
 
     const lines = groupHolds.map((h) => {
@@ -116,8 +115,35 @@ export class OrderingService {
 
     const faceCents = lines.reduce((s, l) => s + l.qty * l.unitPriceCents, 0);
     const totalQty = lines.reduce((s, l) => s + l.qty, 0);
+
+    // Promo code (resolved server-side, INV-5). Throws a 4xx for an invalid/expired/maxed code.
+    const discount = await this.catalog.resolveDiscount({
+      organizationId: org.id,
+      eventId: event.id,
+      code: params.code,
+      buyerId: params.buyerId,
+      lines,
+    });
+    const discountCents = discount?.amountCents ?? 0;
+
+    // Platform fee is computed on the post-discount ticket value (the real transaction value).
     const policy = resolveFeePolicy({ event, org });
-    const feeCents = computeFeeCents(faceCents, totalQty, policy);
+    const feeCents = computeFeeCents(faceCents - discountCents, totalQty, policy);
+
+    // Sales tax (ADR-011) on the taxable, post-discount portion — the discount is allocated to the
+    // taxable share proportionally. Network call to the provider; done OUTSIDE any tx (HR-4).
+    const taxableById = new Map(types.map((t) => [t.id, t.taxable]));
+    const taxableSubtotal = lines
+      .filter((l) => taxableById.get(l.ticketTypeId))
+      .reduce((s, l) => s + l.qty * l.unitPriceCents, 0);
+    const discountOnTaxable =
+      faceCents > 0 ? Math.round((discountCents * taxableSubtotal) / faceCents) : 0;
+    const { taxCents } = await this.settlement.calculateTax({
+      reference: params.holdGroupId,
+      currency: event.currency,
+      taxableAmountCents: Math.max(0, taxableSubtotal - discountOnTaxable),
+      address: params.address ?? null,
+    });
 
     let order: { id: string; amountCents: number };
     try {
@@ -129,7 +155,19 @@ export class OrderingService {
         currency: event.currency,
         idempotencyKey: params.idempotencyKey,
         feeCents,
+        discountCents,
+        taxCents,
+        discountCodeId: discount?.discountCodeId ?? null,
         lines,
+        recordRedemption: discount
+          ? (tx, orderId) =>
+              this.catalog.recordRedemption(tx, {
+                discountCodeId: discount.discountCodeId,
+                orderId,
+                buyerId: params.buyerId,
+                amountCents: discount.amountCents,
+              })
+          : undefined,
       });
     } catch (e) {
       if (e instanceof HoldExpiredError)

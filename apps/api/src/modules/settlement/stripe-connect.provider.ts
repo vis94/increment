@@ -1,10 +1,12 @@
 import Stripe from 'stripe';
 import { Logger } from '@nestjs/common';
 import type {
+  CalculateTaxInput,
   ChargeResult,
   CreateChargeInput,
   SettlementEvent,
   SettlementProvider,
+  TaxResult,
 } from './settlement-provider';
 
 // The ONLY file permitted to import the Stripe SDK (HR-1, enforced by import-lint). Everything
@@ -47,6 +49,34 @@ export class StripeConnectProvider implements SettlementProvider {
 
     if (!intent.client_secret) throw new Error(`Stripe returned no client_secret for order ${input.orderId}`);
     return { paymentIntentId: intent.id, clientSecret: intent.client_secret };
+  }
+
+  // Sales tax via Stripe Tax (ADR-011). Stays inside settlement (HR-1) and is a network call, so
+  // the saga invokes it OUTSIDE any DB transaction (HR-4). No address ⇒ no nexus ⇒ no tax.
+  // Verified live against Stripe test mode (like createCharge); the Fake path covers unit tests.
+  async calculateTax(input: CalculateTaxInput): Promise<TaxResult> {
+    if (!input.address?.country || input.taxableAmountCents <= 0) return { taxCents: 0 };
+
+    const calc = await this.stripe.tax.calculations.create({
+      currency: input.currency.toLowerCase(),
+      line_items: [
+        {
+          amount: input.taxableAmountCents,
+          reference: input.reference,
+          tax_behavior: 'exclusive', // tax is added on top of the ticket price
+        },
+      ],
+      customer_details: {
+        address: {
+          country: input.address.country,
+          postal_code: input.address.postalCode,
+          state: input.address.state,
+        },
+        address_source: 'billing',
+      },
+    });
+
+    return { taxCents: calc.tax_amount_exclusive, taxCalculationId: calc.id ?? undefined };
   }
 
   verifyWebhook(rawBody: Buffer | string, signature: string | undefined): SettlementEvent {

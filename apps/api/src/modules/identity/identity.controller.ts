@@ -12,7 +12,7 @@ import {
 import { DB } from '../../db/db.module';
 import type { Db } from '../../db/client';
 import type { RequestWithPrincipal } from './auth.guard';
-import { createOrganizationWithOwner } from './org.service';
+import { createOrganizationWithOwner, getPublicOrganizationsByIds } from './org.service';
 import { RequirePermissions } from './require-permissions.decorator';
 import { PERMISSIONS } from './permissions';
 
@@ -20,16 +20,17 @@ import { PERMISSIONS } from './permissions';
 export class IdentityController {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  // Authenticated: who am I + which orgs do I belong to.
+  // Authenticated: who am I + which orgs do I belong to (with display names for the dashboard).
   @Get('me')
-  me(@Req() req: RequestWithPrincipal) {
+  async me(@Req() req: RequestWithPrincipal) {
     const p = req.principal;
     if (!p) throw new UnauthorizedException();
+    const organizations = await getPublicOrganizationsByIds(this.db, Object.keys(p.memberships));
     return {
       userId: p.userId,
       email: p.email,
       isPlatformAdmin: p.isPlatformAdmin,
-      organizations: Object.keys(p.memberships),
+      organizations, // [{ id, name, slug }]
     };
   }
 
