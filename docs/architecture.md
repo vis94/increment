@@ -672,6 +672,16 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-15 — Phase 3 — **rate limiting / bot defense** on the hot checkout endpoints
+  (`shared/rate-limit.guard.ts`): a per-IP sliding-window `RateLimitGuard` on `POST /holds`
+  (20/min) and `POST /orders` (10/min, tighter — each creates a Stripe PaymentIntent). Client IP is
+  read from `X-Forwarded-For` (managed-split proxy chain, ADR-010). In-memory / per-instance — a
+  deliberate seam: a Redis-backed store swaps in behind the same guard for global limits when a hot
+  onsale needs it (ADR-003). 3 unit tests. **Phase 3 is now code-complete** and merged to `main`
+  (PR #2); what remains is the **staging live-verify** of the exit criterion (organizer signup →
+  publish → guest purchase in the browser). **Organizer team management is deferred to Phase 6**
+  (the `organization_invitations` schema exists; the invite-staff flow pairs with admin-invite
+  onboarding, ADR-012) — it is not a Phase 3 exit-criterion item.
 - 2026-06-15 — Phase 3 (in progress) — **`apps/web` (Next.js buyer + organizer UI)** built over
   the finished Phase 3 APIs. **Buyer flow** (public, guest §4.2): SSR marketplace listing (`/`,
   resilient to API hiccups) + event page (`/e/:orgSlug/:eventSlug`) with live availability →
