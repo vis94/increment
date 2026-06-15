@@ -672,6 +672,23 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-15 — Phase 3 (in progress) — **`apps/web` (Next.js buyer + organizer UI)** built over
+  the finished Phase 3 APIs. **Buyer flow** (public, guest §4.2): SSR marketplace listing (`/`,
+  resilient to API hiccups) + event page (`/e/:orgSlug/:eventSlug`) with live availability →
+  `TicketPurchase` client drives holds → orders (server-priced, INV-5) → **Stripe PaymentElement**
+  (PCI minimization — card data never hits our servers) with a clearly-marked dev fallback that
+  posts the Fake provider's webhook → `/checkout/complete`. **Organizer dashboard** (Clerk-gated):
+  org list/create, event authoring, ticket types, publish — authed via the Clerk session JWT as a
+  Bearer token the API validates (HR-7) and resolves through OUR RBAC (INV-6). Wiring: same-origin
+  `/api/*` rewrite proxies to the NestJS API (no CORS); `/me` extended with org names. **Clerk is
+  fully optional** — a single server-side gate (both keys) mounts ClerkProvider/middleware only
+  when configured, so a missing/partial Clerk config degrades to the public guest experience
+  instead of crashing (verified). Import-lint **scoped to `apps/api`** so the browser
+  `@clerk/nextjs` + `@stripe/*` packages (auth chrome / PaymentElement, ADR-008) don't trip
+  HR-1/HR-7; 188 modules cruised clean. Verified live: web+API boot, all surfaces 200, the `/api`
+  proxy reaches the API, RBAC still gates authoring. Remaining in Phase 3: rate limiting on
+  `/holds`+`/orders`. (Full data happy-path e2e is gated on a running Postgres — covered by the 51
+  API tests meanwhile.)
 - 2026-06-12 — Phase 3 (in progress) — **checkout pricing: promo codes + sales tax**. The saga now
   computes the full money breakdown server-side (INV-5): **discount** (catalog `resolveDiscount` —
   validates active/window/event/applicability/caps, computes PERCENT/FIXED reduction; redemption

@@ -125,7 +125,7 @@ apps/api/          NestJS modular monolith + Drizzle (the backend; built so far)
   src/modules/*    one folder per bounded context
   src/db/          schema, migrations, client, migrate, seed
   src/shared/      Money, errors, Queue interface
-apps/web/          Next.js (buyer + organizer UI) — Phase 3, not built yet
+apps/web/          Next.js (buyer + organizer UI) — Phase 3, built; talks to the API via /api/* proxy
 packages/contracts shared DTOs/types — planned
 docs/              architecture.md (source of truth), deployment.md
 ```
@@ -149,10 +149,11 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   staging** (real signed Stripe webhooks: success + decline + RESERVED flip); the
   **true-parallel oversell test passes in CI** against server Postgres (gap 5). **Merged to
   `main`** via PR #1 (merge commit `617f638`).
-- **Phase 3 — Catalog, discovery & buyer checkout UI** — `catalog` module (event + ticket-type
-  authoring/publish — schema exists, **module not built yet**), public event pages (discovery/SEO),
-  `apps/web` organizer dashboard + guest checkout (Stripe PaymentElement). Folds in promo/comp
-  codes, **sales-tax display** (ADR-011), per-event timezones, organizer team mgmt, rate limiting.
+- **Phase 3 — Catalog, discovery & buyer checkout UI** — ✅ `catalog` module (authoring/publish),
+  ✅ `discovery` (public event pages), ✅ checkout pricing (promo codes + sales tax, ADR-011),
+  ✅ `apps/web` (organizer dashboard + guest checkout w/ Stripe PaymentElement). **Remaining:**
+  rate limiting / bot defense on `/holds`+`/orders`; organizer team mgmt. On branch
+  `phase-3-catalog`.
 - **Phase 4 — Fulfillment** — signed-QR tickets, email delivery, offline door scan (needs KMS);
   door-staff scanner accounts.
 - **Phase 5 — Money ops** — Connect KYC/onboarding (`charges_enabled` gating), payouts,
