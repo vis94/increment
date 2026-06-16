@@ -68,7 +68,62 @@ export function EventEditor({ orgId, eventId }: { orgId: string; eventId: string
           {published ? 'Re-publish (sync)' : 'Publish event'}
         </button>
       </div>
+
+      <DoorScanner orgId={orgId} eventId={eventId} onError={setError} />
     </>
+  );
+}
+
+// Generates an event-scoped scan token (ADR-008) and the deep link door staff open on the
+// scanner PWA. The token is shown ONCE — only its hash is stored server-side.
+function DoorScanner({ orgId, eventId, onError }: { orgId: string; eventId: string; onError: (m: string) => void }) {
+  const api = useApi();
+  const [link, setLink] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function generate() {
+    setBusy(true);
+    onError('');
+    try {
+      const { token } = await api<{ id: string; token: string }>(
+        'POST',
+        `/orgs/${orgId}/events/${eventId}/scan-tokens`,
+        { label: 'Door scanner link' },
+      );
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      setLink(`${origin}/scan?org=${orgId}&event=${eventId}#token=${token}`);
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>Door scanner</h3>
+      <p className="muted">
+        Generate a link for gate staff. Opening it on a phone loads the offline-capable scanner, scoped
+        to this event. The link holds a secret token shown only once — share it securely and re-generate
+        if it leaks.
+      </p>
+      <button className="btn" onClick={generate} disabled={busy}>
+        {busy ? 'Generating…' : 'Generate scan link'}
+      </button>
+      {link && (
+        <div style={{ marginTop: 12 }}>
+          <input
+            readOnly
+            value={link}
+            onFocus={(e) => e.currentTarget.select()}
+            style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
+          />
+          <p className="muted" style={{ marginTop: 6 }}>
+            <a href={link} target="_blank" rel="noreferrer">Open scanner ↗</a> · copy this now — it won&apos;t be shown again.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

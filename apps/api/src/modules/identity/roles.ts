@@ -5,6 +5,7 @@ import { PERMISSIONS, type Permission } from './permissions';
 export const ROLE = {
   PLATFORM_ADMIN: 'platform.admin',
   ORG_OWNER: 'org.owner',
+  ORG_SCANNER: 'org.scanner',
 } as const;
 
 export interface RoleDefinition {
@@ -34,5 +35,14 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
       PERMISSIONS.TICKET_SCAN,
       PERMISSIONS.ORG_MANAGE_MEMBERS,
     ],
+  },
+  {
+    // Door staff — can scan tickets at the gate, nothing else. Pure data (INV-6): the scan
+    // endpoints check the ticket:scan permission, never this role name. Provisioned either as a
+    // logged-in membership or, more commonly, via an event-scoped scan access token (ADR-008).
+    key: ROLE.ORG_SCANNER,
+    name: 'Door Scanner',
+    scope: 'ORG',
+    permissions: [PERMISSIONS.TICKET_SCAN],
   },
 ];

@@ -158,8 +158,17 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   `organization_invitations` schema exists, flow unbuilt; pairs with admin-invite onboarding).
   **Remaining to fully close:** staging deploy live-verify (Render API + Vercel web up; organizer
   signup → publish → guest purchase e2e — the Phase 3 exit criterion).
-- **Phase 4 — Fulfillment** — signed-QR tickets, email delivery, offline door scan (needs KMS);
-  door-staff scanner accounts.
+- **Phase 4 — Fulfillment** — ✅ **code-complete** (branch `phase-4-fulfillment`). Signed-QR Ed25519
+  tickets via a `TicketSigner` seam (**GCP Cloud KMS** `EC_SIGN_ED25519` / `LocalDevSigner` for
+  dev-tests, HR-8), idempotent `issue-tickets` worker (F11), email delivery (`notifications` + a
+  **Resend**/console `MailProvider` seam) with QR attachments, offline door scan (online check-and-set
+  INV-8 + first-scan-wins reconcile + JWKS/revocation feeds), event-scoped **scan tokens** (2nd auth
+  path) + `org.scanner` role, and an offline **scanner PWA** (`apps/web/scan`). Migration `0005`.
+  **Deferred (user will return to these):** (1) a real **Resend sending domain** — currently on the
+  `onboarding@resend.dev` test sender (delivers only to the account owner's email); (2) **GCP KMS env**
+  on `increment-worker` + the Phase 4 staging live-verify (paid order → ticket email → scan ADMITTED →
+  DUPLICATE); (3) the **Phase 3 exit-criterion e2e** (organizer signup → publish → guest purchase),
+  still open. Branch `phase-4-fulfillment` not yet committed. See the Phase 4 memory for the full list.
 - **Phase 5 — Money ops** — Connect KYC/onboarding (`charges_enabled` gating), payouts,
   reconciliation, refunds/cancellations + disputes, organizer reporting (incl. **sales-tax-collected
   report**, ADR-011).
@@ -190,8 +199,11 @@ deferred follow-ups so a new session resumes without losing context.
   with `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`. Commit/push only when asked.
 - **External accounts gate some verification, not development.** Clerk secret key is set
   (auth works live). Still pending the user: **Stripe** test keys (Phase 2), cloud accounts
-  (Render/Vercel/managed Postgres — Phase 0 deploy), **KMS** for ticket signing (Phase 4).
-  Until provided, build behind the interfaces and verify with the Fake/PGlite paths.
+  (Render/Vercel/managed Postgres — Phase 0 deploy), **GCP Cloud KMS** key for ticket signing
+  (`GCP_KMS_KEY_NAME` + service-account creds, algorithm `EC_SIGN_ED25519`) and a **Resend** API
+  key + verified sending domain (`RESEND_API_KEY`, `MAIL_FROM`) for email (Phase 4).
+  Until provided, build behind the interfaces and verify with the Fake/PGlite paths
+  (`LocalDevSigner`, console mailer).
 
 ## Don'ts (project-specific)
 

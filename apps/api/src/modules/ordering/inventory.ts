@@ -269,7 +269,8 @@ export interface PaymentResult {
  *   1. claims the order (PENDING_PAYMENT → PAID),
  *   2. moves inventory held → sold and marks the holds/group CONVERTED,
  *   3. records the SUCCEEDED `payments` row (the money actually moved — gap 4),
- *   4. enqueues issue-tickets + send-confirmation via the transactional outbox (HR-6),
+ *   4. enqueues issue-tickets via the transactional outbox (HR-6); that worker chains
+ *      send-confirmation after the tickets exist,
  * so a paid order can never be left without its inventory move, its payment record, or its
  * follow-up work — and none of it is visible until commit.
  */
@@ -368,9 +369,10 @@ export async function markOrderPaid(
       metadata: { paymentIntentId: payment.paymentIntentId },
     });
 
-    // HR-6 — enqueued transactionally with the PAID write. Never issue tickets before this.
+    // HR-6 — enqueued transactionally with the PAID write. issue-tickets in turn enqueues
+    // send-confirmation once tickets are committed (so the confirmation email always contains
+    // them), rather than racing it here as a sibling job. Never issue tickets before this.
     await enqueueInTx(tx, JOB.ISSUE_TICKETS, { orderId });
-    await enqueueInTx(tx, JOB.SEND_CONFIRMATION, { orderId });
 
     return { alreadyFinalized: false };
   });

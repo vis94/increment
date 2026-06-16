@@ -21,6 +21,25 @@ module.exports = {
       to: { path: 'node_modules/stripe/' },
     },
     {
+      name: 'kms-only-in-fulfillment',
+      severity: 'error',
+      comment:
+        'HR-8 / ADR-009: the GCP Cloud KMS SDK (which holds the ticket-signing private key) ' +
+        'may be imported ONLY inside the fulfillment module. Everything else goes through the ' +
+        'TicketSigner interface; the private key never leaves KMS and is never shipped to scanners.',
+      from: { path: 'apps/api/', pathNot: 'apps/api/src/modules/fulfillment(/|$)' },
+      to: { path: 'node_modules/@google-cloud/kms/' },
+    },
+    {
+      name: 'resend-only-in-notifications',
+      severity: 'error',
+      comment:
+        'The Resend email SDK may be imported ONLY inside the notifications module; everything ' +
+        'else enqueues mail through the notifications context (HR-2 boundary).',
+      from: { path: 'apps/api/', pathNot: 'apps/api/src/modules/notifications(/|$)' },
+      to: { path: 'node_modules/resend/' },
+    },
+    {
       name: 'clerk-only-in-identity',
       severity: 'error',
       comment:

@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, boolean, timestamp, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, boolean, timestamp, smallint, index, uniqueIndex } from 'drizzle-orm/pg-core';
 import { timestamps } from './_helpers';
 import { ticketStatus, signingKeyStatus, scanResult } from './enums';
 import { orders, orderItems } from './ordering';
@@ -34,6 +34,11 @@ export const tickets = pgTable(
     orderItemId: uuid('order_item_id')
       .notNull()
       .references(() => orderItems.id),
+    // 1-based position of this ticket WITHIN its order item (a line of qty N yields seq 1..N).
+    // Together with orderItemId it gives each ticket a deterministic identity, so the
+    // at-least-once issue-tickets worker (F11) is idempotent: a retry collides on the unique
+    // index below and inserts nothing rather than minting duplicate tickets.
+    seq: smallint('seq').notNull(),
     ticketTypeId: uuid('ticket_type_id')
       .notNull()
       .references(() => ticketTypes.id),
@@ -55,6 +60,10 @@ export const tickets = pgTable(
     kid: text('kid') // signing key used for this ticket's token
       .notNull()
       .references(() => signingKeys.kid),
+    // The signed compact-JWS QR token (header.payload.signature, EdDSA). Stored so re-sends
+    // / "my tickets" re-downloads never need to re-call the KMS signer. The private key is
+    // never here — only this already-signed public token (HR-8).
+    token: text('token'),
     issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
     // Final redemption state (INV-8). The per-attempt history (incl. rejected dup scans) lives in
     // ticket_scans; these columns are the authoritative "was it used, by whom, where".
@@ -68,6 +77,9 @@ export const tickets = pgTable(
     index('tickets_order_idx').on(t.orderId),
     index('tickets_event_status_idx').on(t.eventId, t.status), // scanning + revocation-list queries
     index('tickets_attendee_email_idx').on(t.attendeeEmail), // "my tickets" / attendee lookup
+    // Idempotency key for issuance (F11): one ticket per (order item, seq). A retried
+    // issue-tickets job inserts with onConflictDoNothing and is a no-op.
+    uniqueIndex('tickets_item_seq_uq').on(t.orderItemId, t.seq),
   ],
 );
 
@@ -96,5 +108,36 @@ export const ticketScans = pgTable(
   (t) => [
     index('ticket_scans_ticket_idx').on(t.ticketId),
     index('ticket_scans_event_idx').on(t.eventId, t.scannedAt),
+  ],
+);
+
+// Scoped bearer tokens for the door-scanner app (ADR-008: the scanner authenticates with an
+// API access token, NOT a Clerk cookie — so a shared gate device needs no per-staff login).
+// A token admits exactly ONE event and carries the ticket:scan permission; the AuthGuard
+// resolves it into a narrow Principal. Only a SHA-256 hash is stored (never the raw token),
+// like organization_invitations. Instant revocation = set revokedAt (the reason cookies were
+// chosen over JWT-in-localStorage elsewhere — ADR-008). Issued by an org.owner.
+export const scanTokens = pgTable(
+  'scan_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id') // tenant (INV-3)
+      .notNull()
+      .references(() => organizations.id),
+    eventId: uuid('event_id') // the single event this token may scan
+      .notNull()
+      .references(() => events.id),
+    tokenHash: text('token_hash').notNull(), // SHA-256 of the raw token; the raw is shown once at issue
+    label: text('label'), // human label, e.g. "Main gate iPad"
+    createdByUserId: uuid('created_by_user_id') // the org.owner who issued it (audit)
+      .notNull()
+      .references(() => users.id),
+    expiresAt: timestamp('expires_at', { withTimezone: true }), // NULL ⇒ no expiry (rely on revoke)
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('scan_tokens_hash_uq').on(t.tokenHash),
+    index('scan_tokens_event_idx').on(t.eventId),
   ],
 );
