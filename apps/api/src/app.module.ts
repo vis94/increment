@@ -6,6 +6,8 @@ import { IdentityModule } from './modules/identity/identity.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { DiscoveryModule } from './modules/discovery/discovery.module';
 import { OrderingModule } from './modules/ordering/ordering.module';
+import { FulfillmentModule } from './modules/fulfillment/fulfillment.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { AuthGuard } from './modules/identity/auth.guard';
 import { PermissionsGuard } from './modules/identity/permissions.guard';
 
@@ -16,7 +18,16 @@ import { PermissionsGuard } from './modules/identity/permissions.guard';
 // session, then PermissionsGuard enforces @RequirePermissions (INV-6) within the route's
 // org scope (INV-3).
 @Module({
-  imports: [DbModule, HealthModule, IdentityModule, CatalogModule, DiscoveryModule, OrderingModule],
+  imports: [
+    DbModule,
+    HealthModule,
+    IdentityModule,
+    CatalogModule,
+    DiscoveryModule,
+    OrderingModule,
+    FulfillmentModule,
+    NotificationsModule,
+  ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },

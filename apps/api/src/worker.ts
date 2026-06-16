@@ -6,6 +6,10 @@ import { JOB } from './shared/queue/queue';
 import { drainOutbox } from './shared/queue/outbox';
 import { createDb } from './db/client';
 import { releaseExpiredHolds, releaseAbandonedReservations } from './modules/ordering/inventory';
+import { createTicketSigner } from './modules/fulfillment/create-ticket-signer';
+import { issueTicketsForOrder } from './modules/fulfillment/issue-tickets';
+import { createMailProvider } from './modules/notifications/create-mail-provider';
+import { sendOrderConfirmation } from './modules/notifications/send-confirmation';
 
 const OUTBOX_POLL_MS = 1000; // how often the relay drains committed outbox rows into the queue
 
@@ -59,12 +63,27 @@ async function main() {
   }, OUTBOX_POLL_MS);
   relay.unref(); // don't keep the process alive on this timer alone
 
-  // Phase 4 stubs — idempotent fulfillment + notifications (F11). Wired in Phase 2/4.
-  await boss.work(JOB.ISSUE_TICKETS, async () => {
-    log.warn('issue-tickets handler not implemented yet (Phase 4)');
+  // F11 — issue signed-QR tickets for a PAID order. Idempotent (unique order_item+seq index),
+  // so pg-boss at-least-once delivery + outbox retries never double-issue. GCP KMS in prod,
+  // LocalDevSigner otherwise (createTicketSigner).
+  const signer = createTicketSigner();
+  await boss.work(JOB.ISSUE_TICKETS, async (jobs) => {
+    for (const job of jobs) {
+      const { orderId } = job.data as { orderId: string };
+      const { issued } = await issueTicketsForOrder(db, signer, { orderId });
+      if (issued > 0) log.log(`Issued ${issued} ticket(s) for order ${orderId}`);
+    }
   });
-  await boss.work(JOB.SEND_CONFIRMATION, async () => {
-    log.warn('send-confirmation handler not implemented yet (Phase 4)');
+
+  // Emails the buyer their receipt + ticket QR codes. Chained by issue-tickets (so the QRs
+  // exist), idempotent on (order, kind). Resend in prod, console logger otherwise.
+  const mail = createMailProvider();
+  await boss.work(JOB.SEND_CONFIRMATION, async (jobs) => {
+    for (const job of jobs) {
+      const { orderId } = job.data as { orderId: string };
+      const { sent } = await sendOrderConfirmation(db, mail, { orderId });
+      if (sent) log.log(`Sent order confirmation for ${orderId}`);
+    }
   });
 
   log.log('Worker started');

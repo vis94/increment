@@ -11,10 +11,14 @@ import type { Db } from '../../db/client';
 import { IDENTITY_PROVIDER, type IdentityProvider } from './identity-provider';
 import { resolveUserFromIdentity } from './identity.service';
 import { buildPrincipal } from './authz.service';
+import { PERMISSIONS } from './permissions';
+import { isScanToken, resolveScanToken, type ResolvedScanToken } from './scan-token.service';
 import type { Principal } from './principal';
 
 export interface RequestWithPrincipal extends Request {
   principal?: Principal;
+  /** Set when the request authenticated via an event-scoped scan token (ADR-008). */
+  scanToken?: ResolvedScanToken;
 }
 
 // Populates request.principal from a verified Bearer session. Anonymous requests pass
@@ -34,6 +38,24 @@ export class AuthGuard implements CanActivate {
     if (!header) return true;
 
     const token = header.replace(/^Bearer\s+/i, '');
+
+    // Scan tokens (ADR-008) are a second auth path: an event-scoped bearer (NOT a Clerk cookie)
+    // that resolves into a NARROW Principal carrying only ticket:scan for the token's org — so
+    // PermissionsGuard / can() work unchanged (INV-6). The token's event scope is attached for
+    // the scan controller to check against the route.
+    if (isScanToken(token)) {
+      const scope = await resolveScanToken(this.db, token);
+      if (!scope) throw new UnauthorizedException('invalid scan token');
+      req.scanToken = scope;
+      req.principal = {
+        userId: scope.createdByUserId,
+        email: '',
+        isPlatformAdmin: false,
+        memberships: { [scope.organizationId]: [PERMISSIONS.TICKET_SCAN] },
+      };
+      return true;
+    }
+
     let identity;
     try {
       identity = await this.idp.verifySession(token);

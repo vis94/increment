@@ -225,7 +225,13 @@ but a scanner only knows about revocations it has *synced* — a revoked-but-uns
 could pass at a fully-offline gate. Mitigate with frequent/periodic sync near doors.
 
 **Key security.** The signing private key lives only in `fulfillment` (HR-8); scanners
-receive public keys only. Keys are per-environment and rotatable via `kid`.
+receive public keys only. Keys are per-environment and rotatable via `kid`. **Custody (Phase 4
+decision):** the private key lives in **GCP Cloud KMS** (algorithm **`EC_SIGN_ED25519`**,
+PureEdDSA — verified to natively support Ed25519); the app calls KMS to sign and only ever
+holds the public key. The `TicketSigner` seam (`KmsTicketSigner` vs in-process `LocalDevSigner`)
+keeps this swappable — AWS KMS also added native Ed25519 (Nov 2025) and would drop in behind the
+same interface. `signing_keys.secret_ref` stores the KMS key resource name; `tickets.token`
+stores the already-signed public JWS (never the key).
 
 **Future.** Rotating/dynamic QR (SafeTix-style) is the anti-screenshot/anti-resale upgrade,
 naturally added with a buyer mobile app and the secondary-market feature.
@@ -672,6 +678,39 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-16 — Phase 4 (Fulfillment) — **code-complete** (branch `phase-4-fulfillment`). Signed-QR
+  ticket issuance, email delivery, and the offline door scanner, all behind seams so dev/tests run
+  with no cloud accounts:
+  - **Ticket signing (ADR-009/HR-8):** a `TicketSigner` seam in `modules/fulfillment` — `KmsTicketSigner`
+    (**GCP Cloud KMS**, algorithm **`EC_SIGN_ED25519`** / PureEdDSA — the only file importing
+    `@google-cloud/kms`, import-linted) vs an in-process `LocalDevSigner` (dev/tests), selected on
+    `GCP_KMS_KEY_NAME`. *Decision: KMS = GCP Cloud KMS* (verified to support native Ed25519; AWS KMS
+    also does as of Nov 2025 but the user has no AWS account — the seam keeps it swappable). The
+    private key never leaves KMS; `signing_keys` stores only the public key + `secret_ref` (the key
+    resource name) + `kid`. Tickets carry a compact **JWS** `{kid}` header / `{ticket_id, event_id,
+    ticket_type_id, issued_at}` payload, verifiable offline by WebCrypto.
+  - **Issuance (F11):** idempotent `issue-tickets` worker expands `order_items` by qty into one
+    `tickets` row per unit (new `tickets.seq` + unique `(order_item, seq)` index makes retries no-ops),
+    signs + stores the token. `markOrderPaid` now enqueues only `issue-tickets`; that worker chains
+    `send-confirmation` in the same tx (so the email always contains the tickets — no sibling-job race).
+  - **Notifications:** a `MailProvider` seam (**Resend** — only file importing `resend`, import-linted —
+    vs a console fake), `send-confirmation` worker emails the receipt + per-ticket QR PNG attachments,
+    idempotent on a new unique `notifications (order_id, kind)` index.
+  - **Door scan (INV-8):** online redeem is an atomic check-and-set on `tickets.redeemed_at`; offline
+    reconcile is first-scan-wins by gate time; every attempt (admit/reject) is logged to `ticket_scans`.
+    Public **JWKS** + **revocation-list** endpoints feed offline scanners; `revokeTicket()` is exposed on
+    the fulfillment provider for Phase 5 refunds/cancellations.
+  - **Scanner auth (ADR-008):** an event-scoped **scan access token** (new `scan_tokens` table, SHA-256
+    hashed; the `AuthGuard` resolves it into a narrow `ticket:scan`-only Principal — the second,
+    non-cookie auth path) plus a data-only **`org.scanner`** role. Issuing/revoking tokens needs
+    `org:manage_members`, so a scan token can't mint more tokens.
+  - **Scanner PWA** (`apps/web/scan`): camera QR scan (`@zxing/browser`), offline Ed25519 verify
+    (WebCrypto + `@noble/ed25519` fallback) against cached JWKS, IndexedDB redemption cache + offline
+    queue + reconcile-on-reconnect, service worker + manifest. Organizers mint a scan link from the
+    event dashboard. Migration `0005`. 15 new tests (issuance idempotency, double-scan, revoke, offline
+    first-scan-wins, scan-token scope/expiry/revoke, email idempotency). *Live-verify on staging still
+    needs the GCP KMS key + Resend domain.* Also fixed the `npm test` glob (was quoted-less `**`, which
+    dash collapses — only the rate-limit test had been running in the main CI job).
 - 2026-06-15 — Phase 3 — **rate limiting / bot defense** on the hot checkout endpoints
   (`shared/rate-limit.guard.ts`): a per-IP sliding-window `RateLimitGuard` on `POST /holds`
   (20/min) and `POST /orders` (10/min, tighter — each creates a Stripe PaymentIntent). Client IP is

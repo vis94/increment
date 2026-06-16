@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core';
 import { timestamps } from './_helpers';
 import { notificationChannel, notificationStatus } from './enums';
 import { users } from './identity';
@@ -27,5 +27,9 @@ export const notifications = pgTable(
   (t) => [
     index('notifications_user_idx').on(t.userId),
     index('notifications_order_idx').on(t.orderId),
+    // Send idempotency: at most one message per (order, kind) — so the at-least-once
+    // send-confirmation worker (HR-6) never double-emails a buyer their order/tickets.
+    // orderId is nullable; PG allows multiple NULLs, so non-order mail is unconstrained.
+    uniqueIndex('notifications_order_kind_uq').on(t.orderId, t.kind),
   ],
 );

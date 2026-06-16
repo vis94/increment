@@ -94,11 +94,12 @@ test('end-to-end: hold → order → webhook succeeded finalizes & enqueues fulf
   assert.equal(pay.status, 'SUCCEEDED');
   assert.equal(pay.amountCents, order.amountCents);
 
-  // HR-6 — both follow-up jobs sit in the outbox, written in the same tx as PAID.
+  // HR-6 — issue-tickets is enqueued in the same tx as PAID. send-confirmation is NOT enqueued
+  // here; the issue-tickets worker chains it once the tickets exist (so the email contains them).
   const jobs = await db.select().from(outbox).where(eq(outbox.job, 'issue-tickets'));
   assert.equal(jobs.length, 1);
   const confirms = await db.select().from(outbox).where(eq(outbox.job, 'send-confirmation'));
-  assert.equal(confirms.length, 1);
+  assert.equal(confirms.length, 0, 'send-confirmation is chained by issue-tickets, not by markOrderPaid');
 });
 
 test('duplicate webhook is exactly-once (F6) — no double finalize, no duplicate jobs', async () => {
