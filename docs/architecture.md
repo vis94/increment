@@ -688,6 +688,23 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 6 slice 4 — registered-attendee surface (branch `phase-6-attendee-web`).** The
+  attendee/organizer split the user emphasized: one Clerk identity, two non-overlapping surfaces with a
+  context switch (§4.1/§4.2). Being both a buyer and an organizer stays allowed — the separation is
+  contextual/routing, not account-type.
+  - **Backend (4a):** `GET /me/orders` (ordering `MeService`/`MeController`) — the authenticated buyer's
+    own purchase history (event title+date via the catalog seam, money breakdown, refunded total via
+    settlement, HR-2). Scoped to `principal.userId`, auth-only (no org/permission scope); only real
+    purchases (PAID/PARTIALLY_REFUNDED/REFUNDED) appear.
+  - **Web (4b/4c, `apps/web`):** a context-aware `SiteNav` (main-site "Browsing" chrome vs `/dashboard`
+    "Organizing" chrome, with a switch link each way); the attendee **`/account`** page ("My tickets" —
+    GET /me/orders), session-protected in middleware; and the **`/invite`** claim page (the target of the
+    emailed link from slice 2 — in-page Clerk modal sign-in, then POST /invitations/accept). Plain-CSS,
+    no new deps.
+  - Verified: API typecheck + 122 tests + lint:imports; web `tsc --noEmit` + `next build` (new /account,
+    /invite routes) all green.
+  - **Follow-ups (deferred):** `/me/tickets` with QR rendering; the profile/preference-center page
+    (consent-at-signup); admin-console + team-management web UIs.
 - 2026-06-18 — **Phase 6 slice 3 — customer-support surface + impersonation (branch `phase-6-admin-foundation`).**
   The CS dashboard backend (ADR-012), plus the authorization enabler it needed:
   - **Authorization model — platform-scoped non-admin roles.** `Principal` gains `platformPermissions`;

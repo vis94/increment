@@ -55,6 +55,22 @@ export interface Me {
 
 export type EventStatus = 'DRAFT' | 'PUBLISHED' | 'CANCELLED' | 'COMPLETED';
 
+// ── Registered-attendee account (buyer self-service, §4.2) ───────────────────
+export interface MyOrder {
+  id: string;
+  eventId: string;
+  eventTitle: string | null;
+  eventStartsAt: string | null;
+  status: string;
+  currency: string;
+  subtotalCents: number;
+  taxCents: number;
+  feeCents: number;
+  amountCents: number;
+  refundedCents: number;
+  createdAt: string | null;
+}
+
 export interface OrganizerEvent {
   id: string;
   organizationId: string;

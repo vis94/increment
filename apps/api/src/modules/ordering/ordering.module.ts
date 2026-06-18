@@ -8,6 +8,8 @@ import { RefundController } from './refund.controller';
 import { OrderRefundService } from './refund.service';
 import { ReportController } from './report.controller';
 import { OrderReportingService } from './reporting.service';
+import { MeController } from './me.controller';
+import { MeService } from './me.service';
 
 // Ordering context — the checkout saga, the contention-critical core (§7, ADR-001). Depends
 // on the settlement seam for money movement and the catalog seam for pricing/event data (both
@@ -16,8 +18,8 @@ import { OrderReportingService } from './reporting.service';
 // public service function directly.
 @Module({
   imports: [SettlementModule, CatalogModule, MarketingModule],
-  controllers: [OrderingController, RefundController, ReportController],
-  providers: [OrderingService, OrderRefundService, OrderReportingService],
+  controllers: [OrderingController, RefundController, ReportController, MeController],
+  providers: [OrderingService, OrderRefundService, OrderReportingService, MeService],
   // Export the refund + reporting services so the Phase 6 support surface can reuse them (a
   // support refund is the SAME settlement path as an organizer refund — ADR-012, HR-2).
   exports: [OrderingService, OrderRefundService, OrderReportingService],

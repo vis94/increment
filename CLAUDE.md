@@ -200,36 +200,42 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   after migrations (new permissions were 403-stranded on first deploy), and the **worker** carries
   `STRIPE_SECRET_KEY`. **Deferred:** a guarded "reset Connect account" path (Phase 6 admin). See the
   [partner feature backlog](memory/partner-feature-backlog.md).
-- **Phase 6 — Admin, support & trust tooling** — ⏳ **IN PROGRESS** (branch `phase-6-admin-foundation`).
+- **Phase 6 — Admin, support & trust tooling** — ⏳ **IN PROGRESS.** Slices 1–3 (admin/support/trust
+  **backend**) **merged to `main`** (merge `43217a5`); slice 4 (attendee web) on `phase-6-attendee-web`.
   Platform-admin console (suspend/ban, fee overrides, fraud queue), **admin-initiated organizer
   onboarding** (invite + claim; owner still self-completes KYC), CS dashboard (lookup/refund/reissue/
   transfer), **append-only audit log** (INV-9, ADR-012), buyer self-service / my-tickets, GDPR/CCPA DSAR,
   and the **registered-attendee main-site experience** (separate surface from the organizer dashboard).
-  - **Slice 1 — admin/RBAC foundation ✅ DONE (backend, not yet merged):** new PLATFORM-scoped
+  - **Slice 1 — admin/RBAC foundation ✅ DONE (merged):** new PLATFORM-scoped
     permissions (`org:view_all`/`org:suspend`/`org:fee_override`/`audit:view`, data-only INV-6,
     auto-granted to `platform.admin`); **org suspension** (migration `0008`) gating publish + new
     orders; **admin fee override**; the **`modules/admin`** surface (owns no tables, acts via identity
     providers per ADR-012, every privileged write audit-logged INV-9) — `GET /admin/orgs[/ :orgId]`,
     `POST .../suspend|unsuspend`, `PATCH .../fee`, `GET /admin/audit`. typecheck + 105 tests +
     import-lint green. See `docs/architecture.md` §12 (2026-06-18).
-  - **Slice 2 — invitation & claim flows ✅ DONE (backend, not yet merged):** organizer team
+  - **Slice 2 — invitation & claim flows ✅ DONE (merged):** organizer team
     management + admin-initiated onboarding on the existing `organization_invitations` schema (no
     migration). New roles `org.manager`/`org.staff` + `org:create` permission (data-only). Token-based,
     email-bound claim that reuses §4.2/INV-7 GUEST→REGISTERED; `InvitationsService`/`InvitationsController`
     (`/orgs/:orgId/invitations` + `POST /invitations/accept`), `POST /admin/orgs` (ownerless org + owner
     invite, no KYC bypass), `send-invitation` email job (HR-6), all audit-logged (INV-9). typecheck +
     build + 110 tests (new `invitations.test.ts`) + import-lint green.
-  - **Slice 3 — customer-support surface + impersonation ✅ DONE (backend, not yet merged):** the CS
+  - **Slice 3 — customer-support surface + impersonation ✅ DONE (merged):** the CS
     dashboard backend + the authz enabler for platform-scoped non-admin roles. `Principal.platformPermissions`
     + `can()` platform-scoped check (org endpoints still need org membership); new `support.agent` role +
     `support:lookup/refund/reissue/impersonate` perms (data-only). `modules/support` (owns no tables):
     order/buyer lookup + "view as", refund (same settlement path), resend, and **time-boxed audit-logged
     impersonation** (`imp_` HMAC Bearer → target's principal via AuthGuard, `IMPERSONATION_SECRET`).
     All audit-logged (INV-9). typecheck + build + 119 tests + import-lint green.
-  - **Remaining Phase 6 slices:** apps/web surfaces — admin console UI, organizer team-management UI +
-    `/invite` claim page, **registered-attendee surface split** (my-tickets, profile, consent-at-signup/
-    preference center); GDPR/CCPA DSAR; guarded "reset Connect account". (`IMPERSONATION_SECRET` env must
-    be set in the platform secret store before CS impersonation is used in prod.)
+  - **Slice 4 — registered-attendee surface ✅ DONE (not yet merged, branch `phase-6-attendee-web`):**
+    one identity, two surfaces with a context switch (§4.1/§4.2). Backend `GET /me/orders` (buyer's own
+    purchase history). Web: context-aware `SiteNav` (Browsing ⇄ Organizing), attendee **`/account`**
+    (my-tickets, session-protected), and the **`/invite`** claim page (uses slice-2 invitations). API
+    122 tests + lint green; web `tsc` + `next build` green.
+  - **Remaining Phase 6 slices:** `/me/tickets` w/ QR + attendee profile/preference-center
+    (consent-at-signup); admin-console + team-management web UIs; GDPR/CCPA DSAR; guarded "reset Connect
+    account". (`IMPERSONATION_SECRET` env must be set in the platform secret store before CS impersonation
+    is used in prod.)
 - **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
   security review. See the plan for exit criteria and the pre-launch checklist.
 
