@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useApi } from '@/lib/useApi';
 import { formatCents } from '@/lib/money';
 import { formatEventTime, type MyOrder } from '@/lib/types';
+import { AccountTabs } from './AccountTabs';
 
 // The attendee's purchase history (GET /me/orders — scoped to the logged-in buyer). Rendered only
 // when Clerk is configured (the server page gates), so useApi()/useAuth() run inside ClerkProvider.
@@ -21,7 +22,9 @@ export function MyTickets() {
 
   return (
     <>
-      <h1>My tickets</h1>
+      <h1>My account</h1>
+      <AccountTabs />
+      <h2>Orders</h2>
       {error && <p className="error">{error}</p>}
       {!orders ? (
         <p className="muted">Loading…</p>

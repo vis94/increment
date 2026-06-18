@@ -227,15 +227,17 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     order/buyer lookup + "view as", refund (same settlement path), resend, and **time-boxed audit-logged
     impersonation** (`imp_` HMAC Bearer → target's principal via AuthGuard, `IMPERSONATION_SECRET`).
     All audit-logged (INV-9). typecheck + build + 119 tests + import-lint green.
-  - **Slice 4 — registered-attendee surface ✅ DONE (not yet merged, branch `phase-6-attendee-web`):**
-    one identity, two surfaces with a context switch (§4.1/§4.2). Backend `GET /me/orders` (buyer's own
-    purchase history). Web: context-aware `SiteNav` (Browsing ⇄ Organizing), attendee **`/account`**
-    (my-tickets, session-protected), and the **`/invite`** claim page (uses slice-2 invitations). API
-    122 tests + lint green; web `tsc` + `next build` green.
-  - **Remaining Phase 6 slices:** `/me/tickets` w/ QR + attendee profile/preference-center
-    (consent-at-signup); admin-console + team-management web UIs; GDPR/CCPA DSAR; guarded "reset Connect
-    account". (`IMPERSONATION_SECRET` env must be set in the platform secret store before CS impersonation
-    is used in prod.)
+  - **Slice 4 — registered-attendee surface ✅ DONE (merged, `phase-6-attendee-web`):** one identity,
+    two surfaces with a context switch (§4.1/§4.2). Backend `GET /me/orders`. Web: context-aware
+    `SiteNav` (Browsing ⇄ Organizing), attendee **`/account`** (orders, session-protected), and the
+    **`/invite`** claim page (uses slice-2 invitations).
+  - **Slice 5 — attendee surface completion ✅ DONE (not yet merged, branch `phase-6-attendee-finish`):**
+    `GET /me/tickets` (issued tickets + server-rendered QR data URL, no web QR dep) and `GET/PATCH
+    /me/profile` (profile + account-level marketing consent). Web: account sub-nav + `/account/tickets`
+    (QR) + `/account/profile` preference center. API 126 tests + lint green; web `tsc` + `next build` green.
+  - **Remaining Phase 6 slices:** admin-console + team-management web UIs; GDPR/CCPA DSAR; guarded "reset
+    Connect account". (`IMPERSONATION_SECRET` env must be set in the platform secret store before CS
+    impersonation is used in prod.)
 - **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
   security review. See the plan for exit criteria and the pre-launch checklist.
 

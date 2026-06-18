@@ -688,6 +688,20 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 6 slice 5 — attendee surface completion (branch `phase-6-attendee-finish`).**
+  Finishes the registered-attendee experience (§4.2):
+  - **`GET /me/tickets`** (fulfillment `MeTicketsService`/`MeTicketsController`) — the buyer's own
+    issued tickets with event/type labels (catalog seam, HR-2) and a **server-rendered QR data URL**
+    (reuses the email QR lib; the signed token is already public, HR-8) so the web needs no QR dep.
+    Scoped to `principal.userId`.
+  - **`GET`/`PATCH /me/profile`** (identity) — the attendee profile + account-level marketing
+    preference (consent-at-profile; `marketingConsentAt` stamped on change). Per-org HR-9 consent stays
+    the separate post-purchase nudge.
+  - **Web `apps/web`:** account sub-nav (`AccountTabs`: Orders · Tickets · Profile), the **`/account/
+    tickets`** page (QR display) and **`/account/profile`** preference center — all under the main-site
+    attendee surface.
+  - Verified: API typecheck + 126 tests (new `me-tickets.test.ts`, `profile.test.ts`) + import-lint; web
+    `tsc --noEmit` + `next build` all green.
 - 2026-06-18 — **Phase 6 slice 4 — registered-attendee surface (branch `phase-6-attendee-web`).** The
   attendee/organizer split the user emphasized: one Clerk identity, two non-overlapping surfaces with a
   context switch (§4.1/§4.2). Being both a buyer and an organizer stays allowed — the separation is
