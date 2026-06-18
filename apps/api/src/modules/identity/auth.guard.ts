@@ -51,6 +51,7 @@ export class AuthGuard implements CanActivate {
         userId: scope.createdByUserId,
         email: '',
         isPlatformAdmin: false,
+        platformPermissions: [],
         memberships: { [scope.organizationId]: [PERMISSIONS.TICKET_SCAN] },
       };
       return true;

@@ -4,6 +4,7 @@ import { PERMISSIONS, type Permission } from './permissions';
 // added here later as pure data — no code change, because code checks permissions (INV-6).
 export const ROLE = {
   PLATFORM_ADMIN: 'platform.admin',
+  SUPPORT_AGENT: 'support.agent',
   ORG_OWNER: 'org.owner',
   ORG_MANAGER: 'org.manager',
   ORG_STAFF: 'org.staff',
@@ -27,6 +28,21 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     name: 'Platform Admin',
     scope: 'PLATFORM',
     permissions: Object.values(PERMISSIONS),
+  },
+  {
+    // Customer-support agent (Phase 6, ADR-012) — a PLATFORM-scoped operational role (NOT an org
+    // member, NOT a super-admin). Acts on any tenant only through the /support surface: look up
+    // orders/buyers, issue refunds, re-deliver tickets, and impersonate (time-boxed, audit-logged).
+    // No org suspension / fee / onboarding powers — those stay platform.admin-only.
+    key: ROLE.SUPPORT_AGENT,
+    name: 'Support Agent',
+    scope: 'PLATFORM',
+    permissions: [
+      PERMISSIONS.SUPPORT_LOOKUP,
+      PERMISSIONS.SUPPORT_REFUND,
+      PERMISSIONS.SUPPORT_REISSUE,
+      PERMISSIONS.SUPPORT_IMPERSONATE,
+    ],
   },
   {
     key: ROLE.ORG_OWNER,

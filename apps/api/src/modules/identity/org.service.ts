@@ -221,6 +221,36 @@ export async function getUsersByIds(db: AnyDb, ids: string[]): Promise<{ id: str
   return db.select({ id: users.id, email: users.email }).from(users).where(inArray(users.id, ids));
 }
 
+// Identity read seam for the support surface (HR-2). Person-level reads (PII) — gated by a support
+// permission at the controller and audit-logged by the caller.
+export interface SupportUser {
+  id: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  status: string;
+  createdAt: Date;
+}
+
+const toSupportUser = (u: typeof users.$inferSelect): SupportUser => ({
+  id: u.id,
+  email: u.email,
+  name: u.name,
+  phone: u.phone,
+  status: u.status,
+  createdAt: u.createdAt,
+});
+
+export async function getUserById(db: AnyDb, id: string): Promise<SupportUser | null> {
+  const [u] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  return u ? toSupportUser(u) : null;
+}
+
+export async function findUserByEmail(db: AnyDb, rawEmail: string): Promise<SupportUser | null> {
+  const [u] = await db.select().from(users).where(eq(users.email, normalizeEmail(rawEmail))).limit(1);
+  return u ? toSupportUser(u) : null;
+}
+
 // Self-serve org signup (§1): create the organization and make the caller its org.owner.
 export async function createOrganizationWithOwner(
   db: AnyDb,

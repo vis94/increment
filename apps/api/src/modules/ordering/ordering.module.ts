@@ -18,6 +18,8 @@ import { OrderReportingService } from './reporting.service';
   imports: [SettlementModule, CatalogModule, MarketingModule],
   controllers: [OrderingController, RefundController, ReportController],
   providers: [OrderingService, OrderRefundService, OrderReportingService],
-  exports: [OrderingService],
+  // Export the refund + reporting services so the Phase 6 support surface can reuse them (a
+  // support refund is the SAME settlement path as an organizer refund — ADR-012, HR-2).
+  exports: [OrderingService, OrderRefundService, OrderReportingService],
 })
 export class OrderingModule {}

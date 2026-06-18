@@ -10,6 +10,7 @@ import { FulfillmentModule } from './modules/fulfillment/fulfillment.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { MarketingModule } from './modules/marketing/marketing.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { SupportModule } from './modules/support/support.module';
 import { AuthGuard } from './modules/identity/auth.guard';
 import { PermissionsGuard } from './modules/identity/permissions.guard';
 
@@ -31,6 +32,7 @@ import { PermissionsGuard } from './modules/identity/permissions.guard';
     NotificationsModule,
     MarketingModule,
     AdminModule,
+    SupportModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

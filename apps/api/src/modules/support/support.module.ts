@@ -1,0 +1,14 @@
+import { Module } from '@nestjs/common';
+import { OrderingModule } from '../ordering/ordering.module';
+import { SupportController } from './support.controller';
+import { SupportService } from './support.service';
+
+// Customer-support tooling (Phase 6, ADR-012). An operational surface that owns no schema: it
+// reuses ordering's reporting + refund services (HR-2) for cross-tenant lookup and the same
+// settlement refund path organizers use, and audit-logs every privileged action (INV-9).
+@Module({
+  imports: [OrderingModule],
+  controllers: [SupportController],
+  providers: [SupportService],
+})
+export class SupportModule {}
