@@ -200,10 +200,22 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   after migrations (new permissions were 403-stranded on first deploy), and the **worker** carries
   `STRIPE_SECRET_KEY`. **Deferred:** a guarded "reset Connect account" path (Phase 6 admin). See the
   [partner feature backlog](memory/partner-feature-backlog.md).
-- **Phase 6 — Admin, support & trust tooling** — platform-admin console (suspend/ban, fee
-  overrides, fraud queue), **admin-initiated organizer onboarding** (invite + claim; owner still
-  self-completes KYC), CS dashboard (lookup/refund/reissue/transfer), **append-only audit log**
-  (INV-9, ADR-012), buyer self-service / my-tickets, GDPR/CCPA DSAR.
+- **Phase 6 — Admin, support & trust tooling** — ⏳ **IN PROGRESS** (branch `phase-6-admin-foundation`).
+  Platform-admin console (suspend/ban, fee overrides, fraud queue), **admin-initiated organizer
+  onboarding** (invite + claim; owner still self-completes KYC), CS dashboard (lookup/refund/reissue/
+  transfer), **append-only audit log** (INV-9, ADR-012), buyer self-service / my-tickets, GDPR/CCPA DSAR,
+  and the **registered-attendee main-site experience** (separate surface from the organizer dashboard).
+  - **Slice 1 — admin/RBAC foundation ✅ DONE (backend, not yet merged):** new PLATFORM-scoped
+    permissions (`org:view_all`/`org:suspend`/`org:fee_override`/`audit:view`, data-only INV-6,
+    auto-granted to `platform.admin`); **org suspension** (migration `0008`) gating publish + new
+    orders; **admin fee override**; the **`modules/admin`** surface (owns no tables, acts via identity
+    providers per ADR-012, every privileged write audit-logged INV-9) — `GET /admin/orgs[/ :orgId]`,
+    `POST .../suspend|unsuspend`, `PATCH .../fee`, `GET /admin/audit`. typecheck + 105 tests +
+    import-lint green. See `docs/architecture.md` §12 (2026-06-18).
+  - **Remaining Phase 6 slices:** admin web console UI; CS dashboard + time-boxed audit-logged
+    impersonation; admin-initiated + team-management invitation/claim flows; registered-attendee
+    surface split (my-tickets, profile, consent-at-signup/preference center); GDPR/CCPA DSAR;
+    guarded "reset Connect account".
 - **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
   security review. See the plan for exit criteria and the pre-launch checklist.
 

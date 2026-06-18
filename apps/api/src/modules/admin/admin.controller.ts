@@ -1,0 +1,120 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import type { RequestWithPrincipal } from '../identity/auth.guard';
+import { RequirePermissions } from '../identity/require-permissions.decorator';
+import { PERMISSIONS } from '../identity/permissions';
+import { AdminService } from './admin.service';
+
+interface SuspendDto {
+  reason?: string;
+}
+
+interface FeeOverrideDto {
+  feeBps?: number | null;
+  feeFlatCents?: number | null;
+}
+
+// Platform-admin console API (Phase 6, ADR-012). Every route requires a PLATFORM-scoped
+// permission, which only platform.admin holds (INV-6) — org members, even owners, are 403'd
+// because the org:* admin keys are never in their per-org permission set. The :orgId param lets
+// the PermissionsGuard scope-check, but platform admins span all tenants (principal.isPlatformAdmin).
+// Privileged writes are audit-logged in the service (INV-9).
+@Controller('admin')
+export class AdminController {
+  constructor(private readonly admin: AdminService) {}
+
+  @Get('orgs')
+  @RequirePermissions(PERMISSIONS.ORG_VIEW_ALL)
+  listOrgs(@Query('query') query?: string) {
+    return this.admin.listOrganizations({ query });
+  }
+
+  @Get('orgs/:orgId')
+  @RequirePermissions(PERMISSIONS.ORG_VIEW_ALL)
+  getOrg(@Param('orgId') orgId: string) {
+    return this.admin.getOrganization(orgId);
+  }
+
+  @Post('orgs/:orgId/suspend')
+  @RequirePermissions(PERMISSIONS.ORG_SUSPEND)
+  suspend(
+    @Param('orgId') orgId: string,
+    @Body() body: SuspendDto = {},
+    @Req() req: RequestWithPrincipal,
+  ) {
+    return this.admin.suspendOrg({
+      orgId,
+      reason: body.reason?.trim() || null,
+      actorUserId: req.principal!.userId,
+      ip: clientIp(req),
+    });
+  }
+
+  @Post('orgs/:orgId/unsuspend')
+  @RequirePermissions(PERMISSIONS.ORG_SUSPEND)
+  unsuspend(@Param('orgId') orgId: string, @Req() req: RequestWithPrincipal) {
+    return this.admin.unsuspendOrg({
+      orgId,
+      actorUserId: req.principal!.userId,
+      ip: clientIp(req),
+    });
+  }
+
+  @Patch('orgs/:orgId/fee')
+  @RequirePermissions(PERMISSIONS.ORG_FEE_OVERRIDE)
+  overrideFee(
+    @Param('orgId') orgId: string,
+    @Body() body: FeeOverrideDto = {},
+    @Req() req: RequestWithPrincipal,
+  ) {
+    const feeBps = normalizeFee(body.feeBps, 'feeBps');
+    const feeFlatCents = normalizeFee(body.feeFlatCents, 'feeFlatCents');
+    return this.admin.overrideFee({
+      orgId,
+      feeBps,
+      feeFlatCents,
+      actorUserId: req.principal!.userId,
+      ip: clientIp(req),
+    });
+  }
+
+  @Get('audit')
+  @RequirePermissions(PERMISSIONS.AUDIT_VIEW)
+  audit(
+    @Query('organizationId') organizationId?: string,
+    @Query('action') action?: string,
+    @Query('actorUserId') actorUserId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.admin.listAudit({
+      organizationId,
+      action,
+      actorUserId,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+}
+
+function clientIp(req: RequestWithPrincipal): string | null {
+  return (req.headers['x-forwarded-for'] as string | undefined) ?? req.ip ?? null;
+}
+
+// Fee fields: omitted ⇒ leave as-is is NOT supported (PATCH sets the whole fee config); an
+// explicit null clears the override (fall back to platform default), a number sets it. Money is
+// integer minor units, server-validated (INV-5).
+function normalizeFee(value: number | null | undefined, field: string): number | null {
+  if (value == null) return null;
+  if (!Number.isInteger(value) || value < 0) {
+    throw new BadRequestException(`${field} must be a non-negative integer or null`);
+  }
+  return value;
+}

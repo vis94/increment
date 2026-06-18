@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { organizationMemberships, organizations, roles, users } from '../../db/schema/identity';
 import { ConflictError } from '../../shared/errors';
@@ -48,6 +48,7 @@ export interface OrgConnectStatus {
   chargesEnabled: boolean; // org may sell once true (gated at publish — catalog reads this)
   payoutsEnabled: boolean;
   connectDetailsSubmitted: boolean;
+  suspended: boolean; // platform-admin suspension halts selling regardless of Connect state
 }
 
 export async function getConnectStatus(db: AnyDb, orgId: string): Promise<OrgConnectStatus | null> {
@@ -57,10 +58,111 @@ export async function getConnectStatus(db: AnyDb, orgId: string): Promise<OrgCon
       chargesEnabled: organizations.chargesEnabled,
       payoutsEnabled: organizations.payoutsEnabled,
       connectDetailsSubmitted: organizations.connectDetailsSubmitted,
+      suspendedAt: organizations.suspendedAt,
     })
     .from(organizations)
     .where(eq(organizations.id, orgId));
-  return org ?? null;
+  if (!org) return null;
+  return {
+    stripeAccountId: org.stripeAccountId,
+    chargesEnabled: org.chargesEnabled,
+    payoutsEnabled: org.payoutsEnabled,
+    connectDetailsSubmitted: org.connectDetailsSubmitted,
+    suspended: org.suspendedAt != null,
+  };
+}
+
+// ── Platform-admin seam (Phase 6, ADR-012) ──────────────────────────────────────────────────
+// The admin console owns no tables (HR-2); it suspends/configures orgs through these identity
+// functions and audit-logs the action itself. These never bypass an invariant — a suspended org
+// simply can't sell (gated in catalog/ordering), and a fee override is the same data-driven fee
+// the order path already resolves (INV-5). No code branches on a role name (INV-6).
+
+// Cross-tenant org row for the admin console. PII-light: org-level config + state, no buyer data.
+export interface AdminOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  connectDetailsSubmitted: boolean;
+  feeBps: number | null;
+  feeFlatCents: number | null;
+  suspendedAt: Date | null;
+  suspendedReason: string | null;
+  createdAt: Date;
+}
+
+function toAdminOrganization(row: typeof organizations.$inferSelect): AdminOrganization {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    chargesEnabled: row.chargesEnabled,
+    payoutsEnabled: row.payoutsEnabled,
+    connectDetailsSubmitted: row.connectDetailsSubmitted,
+    feeBps: row.feeBps,
+    feeFlatCents: row.feeFlatCents,
+    suspendedAt: row.suspendedAt,
+    suspendedReason: row.suspendedReason,
+    createdAt: row.createdAt,
+  };
+}
+
+// Admin org lookup. Optional case-insensitive name/slug filter; capped result set.
+export async function listOrganizationsForAdmin(
+  db: AnyDb,
+  opts: { query?: string; limit?: number } = {},
+): Promise<AdminOrganization[]> {
+  const limit = Math.min(opts.limit ?? 100, 200);
+  const q = opts.query?.trim();
+  const where = q ? or(ilike(organizations.name, `%${q}%`), ilike(organizations.slug, `%${q}%`)) : undefined;
+  const rows = await db
+    .select()
+    .from(organizations)
+    .where(where)
+    .orderBy(desc(organizations.createdAt))
+    .limit(limit);
+  return rows.map(toAdminOrganization);
+}
+
+export async function getOrganizationForAdmin(db: AnyDb, orgId: string): Promise<AdminOrganization | null> {
+  const [row] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+  return row ? toAdminOrganization(row) : null;
+}
+
+// Suspend / unsuspend. Returns false if no such org (so the caller can 404 without a second read).
+export async function suspendOrganization(db: AnyDb, orgId: string, reason: string | null): Promise<boolean> {
+  const updated = await db
+    .update(organizations)
+    .set({ suspendedAt: new Date(), suspendedReason: reason })
+    .where(eq(organizations.id, orgId))
+    .returning({ id: organizations.id });
+  return updated.length > 0;
+}
+
+export async function unsuspendOrganization(db: AnyDb, orgId: string): Promise<boolean> {
+  const updated = await db
+    .update(organizations)
+    .set({ suspendedAt: null, suspendedReason: null })
+    .where(eq(organizations.id, orgId))
+    .returning({ id: organizations.id });
+  return updated.length > 0;
+}
+
+// Admin fee override (ADR-002): set/clear the org's platform-fee config. Pass null for a field to
+// fall back to the platform default; the order path resolves event → org → default (INV-5).
+export async function setOrgFeeOverride(
+  db: AnyDb,
+  orgId: string,
+  fee: { feeBps: number | null; feeFlatCents: number | null },
+): Promise<boolean> {
+  const updated = await db
+    .update(organizations)
+    .set({ feeBps: fee.feeBps, feeFlatCents: fee.feeFlatCents })
+    .where(eq(organizations.id, orgId))
+    .returning({ id: organizations.id });
+  return updated.length > 0;
 }
 
 // First onboarding: bind the freshly-created Stripe account to the org. Idempotent — only sets

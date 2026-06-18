@@ -688,6 +688,29 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 6 started — admin/RBAC foundation slice (branch `phase-6-admin-foundation`).**
+  First slice of Phase 6 (Admin, support & trust tooling). Establishes the platform-admin spine the
+  console/CS dashboard will hang off, built per ADR-012 (operational surface, owns no tables — acts
+  through providers, HR-2; every privileged write audit-logged, INV-9):
+  - **New PLATFORM-scoped permissions (data-only, INV-6):** `org:view_all`, `org:suspend`,
+    `org:fee_override`, `audit:view` — added to the catalog and auto-granted to `platform.admin`
+    (which takes all permissions). Org roles get none, so an organizer can never suspend itself or
+    read the cross-tenant audit log. `render.yaml` preDeploy (`migrate && seed`) inserts the new
+    permission rows on deploy.
+  - **Org suspension** (migration `0008`: `organizations.suspended_at` + `suspended_reason`, nullable,
+    expand-safe). A suspended org may not **publish** (catalog gate) or take **new orders** (ordering
+    gate, before the PaymentIntent) — existing tickets stay valid; money-safety gate alongside the
+    Phase-5 `charges_enabled` gate. Surfaced on identity's `getConnectStatus` seam (`suspended`).
+  - **Admin fee override** — sets/clears `organizations.fee_bps`/`fee_flat_cents`; the order path
+    resolves the same event → org → default cascade (INV-5), so it's config, not code.
+  - **`modules/admin`** (new operational module, no schema): `GET /admin/orgs`, `GET /admin/orgs/:orgId`,
+    `POST /admin/orgs/:orgId/suspend|unsuspend`, `PATCH /admin/orgs/:orgId/fee`, `GET /admin/audit` —
+    each `@RequirePermissions`-gated; suspend/unsuspend/fee writes record an audit row in the **same
+    tx** as the effect (INV-9), fee override capturing before/after. Identity gains the provider
+    functions (`suspendOrganization`/`unsuspendOrganization`/`setOrgFeeOverride`/admin org reads).
+  - Verified: typecheck + 105 tests (new `admin.test.ts`: suspend blocks publish+sale, unsuspend
+    restores, fee override flows to the resolved fee, audit rows written, only `platform.admin` holds
+    the keys) + import-lint all green.
 - 2026-06-18 — **Phase 5 money-ops core BUILT (branch `phase-5-money-ops`, 5 slices, all green; live
   Stripe verify pending).** The financial-operations layer, all behind the existing seams (Stripe only
   in `settlement`, HR-1; cross-context writes via providers/seams, HR-2; webhook-driven finalization,

@@ -57,6 +57,13 @@
       "when": 1781770683610,
       "tag": "0007_fat_triton",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1781817800301,
+      "tag": "0008_secret_black_knight",
+      "breakpoints": true
     }
   ]
 }
