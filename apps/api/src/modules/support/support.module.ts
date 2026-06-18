@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { OrderingModule } from '../ordering/ordering.module';
+import { IdentityModule } from '../identity/identity.module';
 import { SupportController } from './support.controller';
 import { SupportService } from './support.service';
 
@@ -7,7 +8,7 @@ import { SupportService } from './support.service';
 // reuses ordering's reporting + refund services (HR-2) for cross-tenant lookup and the same
 // settlement refund path organizers use, and audit-logs every privileged action (INV-9).
 @Module({
-  imports: [OrderingModule],
+  imports: [OrderingModule, IdentityModule],
   controllers: [SupportController],
   providers: [SupportService],
 })

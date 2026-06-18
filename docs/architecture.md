@@ -688,6 +688,29 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 6 slice 3 — customer-support surface + impersonation (branch `phase-6-admin-foundation`).**
+  The CS dashboard backend (ADR-012), plus the authorization enabler it needed:
+  - **Authorization model — platform-scoped non-admin roles.** `Principal` gains `platformPermissions`;
+    `can()` does a platform-scoped check when a route has no org in scope (org-scoped business
+    endpoints still require an org membership — INV-3). `buildPrincipal` routes every PLATFORM-scope
+    role's permissions there (only `platform.admin` keeps the all-access bypass) and never exposes the
+    synthetic platform org as a tenant. This lets operational roles exist below super-admin.
+  - **`support.agent` role + `support:lookup`/`refund`/`reissue`/`impersonate` permissions**
+    (data-only, INV-6; `platform.admin` auto-gets them). A support agent is NOT an org member and NOT
+    a super-admin — it acts only through `/support`.
+  - **`modules/support`** (owns no tables): `GET /support/orders[?query]` (order id or buyer email),
+    `/support/orders/:id`, `/support/users[?email]`, `/support/users/:id` (the "view as" account read),
+    `POST .../refund` (resolves the order's org, then the SAME settlement refund path organizers use),
+    `POST .../resend` (re-enqueues the idempotent confirmation), and `POST /support/impersonations`.
+    Cross-tenant order lookup added to ordering's reporting service (HR-2); identity grows
+    `getUserById`/`findUserByEmail` PII read seams. Every action audit-logged (INV-9).
+  - **Impersonation** (ADR-012: explicit, time-boxed, permission-gated, audit-logged): a stateless
+    HMAC-signed grant (`imp_` Bearer, 15-min TTL, `IMPERSONATION_SECRET`) — no new table. The AuthGuard
+    resolves it to the TARGET's principal (their powers, not the agent's) tagged with
+    `impersonatorUserId`; tampered/expired tokens are rejected. `support.impersonate.start` is the
+    audit trust record.
+  - Verified: typecheck + nest build + 119 tests (new `support.test.ts`, `impersonation.test.ts` incl.
+    a real AuthGuard drive) + import-lint all green.
 - 2026-06-18 — **Phase 6 slice 2 — invitation & claim flows (branch `phase-6-admin-foundation`).**
   Organizer **team management** + **admin-initiated organizer onboarding** (ADR-012), on the existing
   `organization_invitations` schema (no migration). A token-based claim flow that reuses the §4.2/INV-7

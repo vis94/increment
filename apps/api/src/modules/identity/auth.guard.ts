@@ -11,8 +11,10 @@ import type { Db } from '../../db/client';
 import { IDENTITY_PROVIDER, type IdentityProvider } from './identity-provider';
 import { resolveUserFromIdentity } from './identity.service';
 import { buildPrincipal } from './authz.service';
+import { getUserById } from './org.service';
 import { PERMISSIONS } from './permissions';
 import { isScanToken, resolveScanToken, type ResolvedScanToken } from './scan-token.service';
+import { isImpersonationToken, verifyImpersonationToken } from './impersonation.service';
 import type { Principal } from './principal';
 
 export interface RequestWithPrincipal extends Request {
@@ -54,6 +56,19 @@ export class AuthGuard implements CanActivate {
         platformPermissions: [],
         memberships: { [scope.organizationId]: [PERMISSIONS.TICKET_SCAN] },
       };
+      return true;
+    }
+
+    // Support impersonation (ADR-012): a time-boxed signed grant that resolves to the TARGET's
+    // principal (no elevated powers), tagged with the acting agent for downstream audit.
+    if (isImpersonationToken(token)) {
+      const claims = verifyImpersonationToken(token);
+      if (!claims) throw new UnauthorizedException('invalid or expired impersonation token');
+      const target = await getUserById(this.db, claims.targetUserId);
+      if (!target) throw new UnauthorizedException('impersonation target not found');
+      const principal = await buildPrincipal(this.db, { id: target.id, email: target.email });
+      principal.impersonatorUserId = claims.supportUserId;
+      req.principal = principal;
       return true;
     }
 

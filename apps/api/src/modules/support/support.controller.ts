@@ -18,6 +18,10 @@ interface RefundDto {
   reason?: string;
 }
 
+interface ImpersonateDto {
+  userId?: string;
+}
+
 // Customer-support API (Phase 6, ADR-012). Platform-scoped: routes take NO :orgId, so the
 // PermissionsGuard checks the support:* permission against the principal's platform permissions
 // (held by support.agent + platform.admin) — org members are 403'd. Cross-tenant by design.
@@ -74,6 +78,18 @@ export class SupportController {
   resend(@Param('orderId') orderId: string, @Req() req: RequestWithPrincipal) {
     return this.support.resendConfirmation({
       orderId,
+      actorUserId: req.principal!.userId,
+      ip: clientIp(req),
+    });
+  }
+
+  // Open a time-boxed impersonation grant. Returns a Bearer the agent uses to act as the target.
+  @Post('impersonations')
+  @RequirePermissions(PERMISSIONS.SUPPORT_IMPERSONATE)
+  impersonate(@Body() body: ImpersonateDto = {}, @Req() req: RequestWithPrincipal) {
+    if (!body.userId) throw new BadRequestException('userId is required');
+    return this.support.startImpersonation({
+      targetUserId: body.userId,
       actorUserId: req.principal!.userId,
       ip: clientIp(req),
     });

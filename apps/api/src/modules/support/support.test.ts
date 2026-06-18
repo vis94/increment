@@ -8,6 +8,7 @@ import { ticketInventory } from '../../db/schema/ordering';
 import { auditLog } from '../../db/schema/audit';
 import { outbox } from '../../db/schema/outbox';
 import { SupportService } from './support.service';
+import { ImpersonationService } from '../identity/impersonation.service';
 import { OrderingService } from '../ordering/ordering.service';
 import { OrderReportingService } from '../ordering/reporting.service';
 import { OrderRefundService } from '../ordering/refund.service';
@@ -46,7 +47,7 @@ const orderingSvc = (db: Db) => {
 const supportSvc = (db: Db) => {
   const reporting = new OrderReportingService(db, new SettlementRefundService(db, new FakeSettlementProvider()));
   const refunds = new OrderRefundService(db, new SettlementRefundService(db, new FakeSettlementProvider()));
-  return new SupportService(db, reporting, refunds);
+  return new SupportService(db, reporting, refunds, new ImpersonationService(db));
 };
 
 async function paidOrder(db: Db, ctx: { eventId: string; ttId: string; userId: string }, qty: number, key: string) {

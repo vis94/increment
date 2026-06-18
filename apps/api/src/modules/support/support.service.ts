@@ -5,6 +5,7 @@ import { recordAudit } from '../../shared/audit';
 import { enqueueInTx } from '../../shared/queue/outbox';
 import { JOB } from '../../shared/queue/queue';
 import { findUserByEmail, getUserById, type SupportUser } from '../identity/org.service';
+import { ImpersonationService } from '../identity/impersonation.service';
 import { OrderRefundService } from '../ordering/refund.service';
 import {
   OrderReportingService,
@@ -23,6 +24,7 @@ export class SupportService {
     @Inject(DB) private readonly db: AnyDb,
     private readonly reporting: OrderReportingService,
     private readonly refunds: OrderRefundService,
+    private readonly impersonation: ImpersonationService,
   ) {}
 
   // Lookup by order id (uuid) or buyer email — cross-tenant.
@@ -98,5 +100,29 @@ export class SupportService {
       });
     });
     return { queued: true };
+  }
+
+  // Open a time-boxed impersonation grant for a target user (ADR-012). The mint validates the
+  // target and the start is audit-logged (INV-9) — the headline trust record of who impersonated
+  // whom and until when. The returned token is the agent's Bearer for acting as the target.
+  async startImpersonation(input: {
+    targetUserId: string;
+    actorUserId: string;
+    ip: string | null;
+  }): Promise<{ token: string; expiresAt: Date; targetUserId: string }> {
+    const grant = await this.impersonation.mint({
+      targetUserId: input.targetUserId,
+      supportUserId: input.actorUserId,
+    });
+    await recordAudit(this.db, {
+      action: 'support.impersonate.start',
+      actorUserId: input.actorUserId,
+      actorType: 'ADMIN',
+      targetType: 'user',
+      targetId: input.targetUserId,
+      metadata: { expiresAt: grant.expiresAt.toISOString() },
+      ip: input.ip,
+    });
+    return grant;
   }
 }

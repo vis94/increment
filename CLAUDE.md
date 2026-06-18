@@ -219,10 +219,17 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     (`/orgs/:orgId/invitations` + `POST /invitations/accept`), `POST /admin/orgs` (ownerless org + owner
     invite, no KYC bypass), `send-invitation` email job (HR-6), all audit-logged (INV-9). typecheck +
     build + 110 tests (new `invitations.test.ts`) + import-lint green.
-  - **Remaining Phase 6 slices:** admin web console UI + organizer team-management UI + `/invite` claim
-    page (apps/web); CS dashboard + time-boxed audit-logged impersonation; registered-attendee surface
-    split (my-tickets, profile, consent-at-signup/preference center); GDPR/CCPA DSAR; guarded "reset
-    Connect account".
+  - **Slice 3 — customer-support surface + impersonation ✅ DONE (backend, not yet merged):** the CS
+    dashboard backend + the authz enabler for platform-scoped non-admin roles. `Principal.platformPermissions`
+    + `can()` platform-scoped check (org endpoints still need org membership); new `support.agent` role +
+    `support:lookup/refund/reissue/impersonate` perms (data-only). `modules/support` (owns no tables):
+    order/buyer lookup + "view as", refund (same settlement path), resend, and **time-boxed audit-logged
+    impersonation** (`imp_` HMAC Bearer → target's principal via AuthGuard, `IMPERSONATION_SECRET`).
+    All audit-logged (INV-9). typecheck + build + 119 tests + import-lint green.
+  - **Remaining Phase 6 slices:** apps/web surfaces — admin console UI, organizer team-management UI +
+    `/invite` claim page, **registered-attendee surface split** (my-tickets, profile, consent-at-signup/
+    preference center); GDPR/CCPA DSAR; guarded "reset Connect account". (`IMPERSONATION_SECRET` env must
+    be set in the platform secret store before CS impersonation is used in prod.)
 - **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
   security review. See the plan for exit criteria and the pre-launch checklist.
 
