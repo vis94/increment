@@ -74,7 +74,7 @@ test('AuthGuard resolves an impersonation token to the TARGET principal, tagged 
   const { token } = await new ImpersonationService(db).mint({ targetUserId: owner.id, supportUserId: 'agent-7' });
 
   // Drive the real AuthGuard with a Bearer impersonation token (no Clerk needed for this path).
-  const guard = new AuthGuard({ verifySession: async () => { throw new Error('should not be called'); } } as never, db);
+  const guard = new AuthGuard({ verifySession: async () => { throw new Error('should not be called'); } } as never, db as never);
   const req: any = { headers: { authorization: `Bearer ${token}` } };
   const ok = await guard.canActivate({ switchToHttp: () => ({ getRequest: () => req }) } as never);
   assert.equal(ok, true);
