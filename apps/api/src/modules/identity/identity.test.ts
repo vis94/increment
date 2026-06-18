@@ -113,6 +113,7 @@ const ownerPrincipal = {
   userId: 'u1',
   email: 'o@e.com',
   isPlatformAdmin: false,
+  platformPermissions: [],
   memberships: { orgA: [PERMISSIONS.EVENT_VIEW, PERMISSIONS.ORDER_VIEW] },
 };
 

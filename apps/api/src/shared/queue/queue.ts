@@ -6,6 +6,7 @@ export const JOB = {
   SEND_CONFIRMATION: 'send-confirmation',
   REVOKE_TICKETS: 'revoke-tickets', // Phase 5: revoke an order's tickets on full refund/cancellation
   CANCEL_EVENT_REFUNDS: 'cancel-event-refunds', // Phase 5: refund every paid order of a cancelled event
+  SEND_INVITATION: 'send-invitation', // Phase 6: email an org-invitation claim link
   SWEEP_HOLDS: 'sweep-holds',
   SWEEP_RESERVATIONS: 'sweep-reservations',
 } as const;

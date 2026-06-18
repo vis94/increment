@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -143,6 +144,9 @@ export class OrderingService {
       .from(organizations)
       .where(eq(organizations.id, event.organizationId));
     if (!org) throw new NotFoundException('organization not found');
+    // Money-safety gate (Phase 6, ADR-012): a platform-suspended org takes no new orders, even for
+    // already-published events. Existing tickets stay valid; this only stops new charges.
+    if (org.suspendedAt != null) throw new ForbiddenException('org.suspended');
 
     const types = await this.catalog.getTicketTypes(group.eventId);
     const priceById = new Map(types.map((t) => [t.id, t.priceCents]));

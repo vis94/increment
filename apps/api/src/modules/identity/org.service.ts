@@ -1,7 +1,16 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { and, desc, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
-import { organizationMemberships, organizations, roles, users } from '../../db/schema/identity';
-import { ConflictError } from '../../shared/errors';
+import {
+  organizationInvitations,
+  organizationMemberships,
+  organizations,
+  roles,
+  users,
+} from '../../db/schema/identity';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../shared/errors';
+import { recordAudit } from '../../shared/audit';
+import { normalizeEmail } from './email';
 import { ROLE } from './roles';
 
 type AnyDb = PgDatabase<any, any, any>;
@@ -48,6 +57,7 @@ export interface OrgConnectStatus {
   chargesEnabled: boolean; // org may sell once true (gated at publish — catalog reads this)
   payoutsEnabled: boolean;
   connectDetailsSubmitted: boolean;
+  suspended: boolean; // platform-admin suspension halts selling regardless of Connect state
 }
 
 export async function getConnectStatus(db: AnyDb, orgId: string): Promise<OrgConnectStatus | null> {
@@ -57,10 +67,111 @@ export async function getConnectStatus(db: AnyDb, orgId: string): Promise<OrgCon
       chargesEnabled: organizations.chargesEnabled,
       payoutsEnabled: organizations.payoutsEnabled,
       connectDetailsSubmitted: organizations.connectDetailsSubmitted,
+      suspendedAt: organizations.suspendedAt,
     })
     .from(organizations)
     .where(eq(organizations.id, orgId));
-  return org ?? null;
+  if (!org) return null;
+  return {
+    stripeAccountId: org.stripeAccountId,
+    chargesEnabled: org.chargesEnabled,
+    payoutsEnabled: org.payoutsEnabled,
+    connectDetailsSubmitted: org.connectDetailsSubmitted,
+    suspended: org.suspendedAt != null,
+  };
+}
+
+// ── Platform-admin seam (Phase 6, ADR-012) ──────────────────────────────────────────────────
+// The admin console owns no tables (HR-2); it suspends/configures orgs through these identity
+// functions and audit-logs the action itself. These never bypass an invariant — a suspended org
+// simply can't sell (gated in catalog/ordering), and a fee override is the same data-driven fee
+// the order path already resolves (INV-5). No code branches on a role name (INV-6).
+
+// Cross-tenant org row for the admin console. PII-light: org-level config + state, no buyer data.
+export interface AdminOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  connectDetailsSubmitted: boolean;
+  feeBps: number | null;
+  feeFlatCents: number | null;
+  suspendedAt: Date | null;
+  suspendedReason: string | null;
+  createdAt: Date;
+}
+
+function toAdminOrganization(row: typeof organizations.$inferSelect): AdminOrganization {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    chargesEnabled: row.chargesEnabled,
+    payoutsEnabled: row.payoutsEnabled,
+    connectDetailsSubmitted: row.connectDetailsSubmitted,
+    feeBps: row.feeBps,
+    feeFlatCents: row.feeFlatCents,
+    suspendedAt: row.suspendedAt,
+    suspendedReason: row.suspendedReason,
+    createdAt: row.createdAt,
+  };
+}
+
+// Admin org lookup. Optional case-insensitive name/slug filter; capped result set.
+export async function listOrganizationsForAdmin(
+  db: AnyDb,
+  opts: { query?: string; limit?: number } = {},
+): Promise<AdminOrganization[]> {
+  const limit = Math.min(opts.limit ?? 100, 200);
+  const q = opts.query?.trim();
+  const where = q ? or(ilike(organizations.name, `%${q}%`), ilike(organizations.slug, `%${q}%`)) : undefined;
+  const rows = await db
+    .select()
+    .from(organizations)
+    .where(where)
+    .orderBy(desc(organizations.createdAt))
+    .limit(limit);
+  return rows.map(toAdminOrganization);
+}
+
+export async function getOrganizationForAdmin(db: AnyDb, orgId: string): Promise<AdminOrganization | null> {
+  const [row] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1);
+  return row ? toAdminOrganization(row) : null;
+}
+
+// Suspend / unsuspend. Returns false if no such org (so the caller can 404 without a second read).
+export async function suspendOrganization(db: AnyDb, orgId: string, reason: string | null): Promise<boolean> {
+  const updated = await db
+    .update(organizations)
+    .set({ suspendedAt: new Date(), suspendedReason: reason })
+    .where(eq(organizations.id, orgId))
+    .returning({ id: organizations.id });
+  return updated.length > 0;
+}
+
+export async function unsuspendOrganization(db: AnyDb, orgId: string): Promise<boolean> {
+  const updated = await db
+    .update(organizations)
+    .set({ suspendedAt: null, suspendedReason: null })
+    .where(eq(organizations.id, orgId))
+    .returning({ id: organizations.id });
+  return updated.length > 0;
+}
+
+// Admin fee override (ADR-002): set/clear the org's platform-fee config. Pass null for a field to
+// fall back to the platform default; the order path resolves event → org → default (INV-5).
+export async function setOrgFeeOverride(
+  db: AnyDb,
+  orgId: string,
+  fee: { feeBps: number | null; feeFlatCents: number | null },
+): Promise<boolean> {
+  const updated = await db
+    .update(organizations)
+    .set({ feeBps: fee.feeBps, feeFlatCents: fee.feeFlatCents })
+    .where(eq(organizations.id, orgId))
+    .returning({ id: organizations.id });
+  return updated.length > 0;
 }
 
 // First onboarding: bind the freshly-created Stripe account to the org. Idempotent — only sets
@@ -110,6 +221,36 @@ export async function getUsersByIds(db: AnyDb, ids: string[]): Promise<{ id: str
   return db.select({ id: users.id, email: users.email }).from(users).where(inArray(users.id, ids));
 }
 
+// Identity read seam for the support surface (HR-2). Person-level reads (PII) — gated by a support
+// permission at the controller and audit-logged by the caller.
+export interface SupportUser {
+  id: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  status: string;
+  createdAt: Date;
+}
+
+const toSupportUser = (u: typeof users.$inferSelect): SupportUser => ({
+  id: u.id,
+  email: u.email,
+  name: u.name,
+  phone: u.phone,
+  status: u.status,
+  createdAt: u.createdAt,
+});
+
+export async function getUserById(db: AnyDb, id: string): Promise<SupportUser | null> {
+  const [u] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  return u ? toSupportUser(u) : null;
+}
+
+export async function findUserByEmail(db: AnyDb, rawEmail: string): Promise<SupportUser | null> {
+  const [u] = await db.select().from(users).where(eq(users.email, normalizeEmail(rawEmail))).limit(1);
+  return u ? toSupportUser(u) : null;
+}
+
 // Self-serve org signup (§1): create the organization and make the caller its org.owner.
 export async function createOrganizationWithOwner(
   db: AnyDb,
@@ -140,5 +281,215 @@ export async function createOrganizationWithOwner(
     });
 
     return org;
+  });
+}
+
+// Admin-initiated onboarding (ADR-012): create an org with NO owner yet — the owner is invited
+// separately and binds their identity on claim. KYC is still completed by that owner (no bypass).
+export async function createOrganization(
+  db: AnyDb,
+  params: { name: string; slug: string },
+): Promise<{ id: string; name: string; slug: string }> {
+  const existing = await db
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.slug, params.slug))
+    .limit(1);
+  if (existing.length) throw new ConflictError(`slug "${params.slug}" is taken`);
+  const [org] = await db
+    .insert(organizations)
+    .values({ name: params.name, slug: params.slug })
+    .returning({ id: organizations.id, name: organizations.name, slug: organizations.slug });
+  return org;
+}
+
+// ── Organization invitations (Phase 6 team management + admin onboarding) ────────────────────
+// A token-based claim flow: an org.owner (or platform admin) invites an email to a role; the
+// invitee logs in via Clerk with that email and claims it, binding their identity to a membership
+// — the same convergent claim/merge model as buyer accounts (§4.2, INV-7). Tokens are single-use,
+// time-boxed, and email-bound (the claimer's authenticated email must match the invite).
+
+const INVITE_TOKEN_PREFIX = 'invite_';
+
+export interface OrgInvitationView {
+  id: string;
+  organizationId: string;
+  email: string;
+  roleKey: string;
+  status: string;
+  invitedByUserId: string | null;
+  expiresAt: Date;
+  acceptedAt: Date | null;
+  createdAt: Date;
+}
+
+async function resolveOrgRole(db: AnyDb, roleKey: string): Promise<{ id: string; key: string }> {
+  const [role] = await db
+    .select({ id: roles.id, key: roles.key, scope: roles.scope })
+    .from(roles)
+    .where(eq(roles.key, roleKey))
+    .limit(1);
+  if (!role || role.scope !== 'ORG') throw new ValidationError(`unknown org role "${roleKey}"`);
+  return { id: role.id, key: role.key };
+}
+
+// Create a PENDING invitation and return the raw single-use token (for the claim link). Caller is
+// responsible for enqueuing the email + audit inside the same transaction (pass the tx as `db`).
+export async function createInvitationRow(
+  db: AnyDb,
+  params: {
+    organizationId: string;
+    email: string;
+    roleKey: string;
+    invitedByUserId: string | null;
+    expiresAt: Date;
+  },
+): Promise<{ id: string; token: string; email: string; roleId: string }> {
+  const role = await resolveOrgRole(db, params.roleKey);
+  const email = normalizeEmail(params.email);
+  const token = INVITE_TOKEN_PREFIX + randomBytes(32).toString('base64url');
+  const [row] = await db
+    .insert(organizationInvitations)
+    .values({
+      organizationId: params.organizationId,
+      email,
+      roleId: role.id,
+      token,
+      invitedByUserId: params.invitedByUserId,
+      expiresAt: params.expiresAt,
+    })
+    .returning({ id: organizationInvitations.id });
+  return { id: row.id, token, email, roleId: role.id };
+}
+
+export async function listInvitations(
+  db: AnyDb,
+  organizationId: string,
+): Promise<OrgInvitationView[]> {
+  const rows = await db
+    .select({
+      id: organizationInvitations.id,
+      organizationId: organizationInvitations.organizationId,
+      email: organizationInvitations.email,
+      roleKey: roles.key,
+      status: organizationInvitations.status,
+      invitedByUserId: organizationInvitations.invitedByUserId,
+      expiresAt: organizationInvitations.expiresAt,
+      acceptedAt: organizationInvitations.acceptedAt,
+      createdAt: organizationInvitations.createdAt,
+    })
+    .from(organizationInvitations)
+    .innerJoin(roles, eq(roles.id, organizationInvitations.roleId))
+    .where(eq(organizationInvitations.organizationId, organizationId))
+    .orderBy(desc(organizationInvitations.createdAt))
+    .limit(200);
+  return rows;
+}
+
+// Revoke a still-PENDING invitation. Returns false if it isn't found in this org or isn't pending.
+export async function revokeInvitation(
+  db: AnyDb,
+  organizationId: string,
+  invitationId: string,
+): Promise<boolean> {
+  const updated = await db
+    .update(organizationInvitations)
+    .set({ status: 'REVOKED' })
+    .where(
+      and(
+        eq(organizationInvitations.id, invitationId),
+        eq(organizationInvitations.organizationId, organizationId),
+        eq(organizationInvitations.status, 'PENDING'),
+      ),
+    )
+    .returning({ id: organizationInvitations.id });
+  return updated.length > 0;
+}
+
+export interface AcceptInvitationResult {
+  organizationId: string;
+  roleKey: string;
+  alreadyMember: boolean;
+}
+
+// Claim an invitation. Authorization is the token itself + an email match: the authenticated user
+// must be logged in with the invited email (prevents forwarding a token to another account). Binds
+// a membership (idempotent on user+org) and marks the invite ACCEPTED, audit-logged (INV-9), all
+// in one transaction.
+export async function acceptInvitation(
+  db: AnyDb,
+  params: { token: string; userId: string; userEmail: string },
+): Promise<AcceptInvitationResult> {
+  // Validate first (outside a transaction) so that marking an EXPIRED invite persists even though
+  // the claim then fails — a throw inside the tx would roll the EXPIRED write back.
+  const [inv] = await db
+    .select({
+      id: organizationInvitations.id,
+      organizationId: organizationInvitations.organizationId,
+      email: organizationInvitations.email,
+      roleId: organizationInvitations.roleId,
+      roleKey: roles.key,
+      status: organizationInvitations.status,
+      expiresAt: organizationInvitations.expiresAt,
+    })
+    .from(organizationInvitations)
+    .innerJoin(roles, eq(roles.id, organizationInvitations.roleId))
+    .where(eq(organizationInvitations.token, params.token))
+    .limit(1);
+  if (!inv) throw new NotFoundError('invitation');
+  if (inv.status === 'ACCEPTED') throw new ConflictError('invitation already accepted');
+  if (inv.status === 'REVOKED') throw new ConflictError('invitation revoked');
+  if (inv.status === 'EXPIRED' || inv.expiresAt.getTime() <= Date.now()) {
+    if (inv.status !== 'EXPIRED') {
+      await db
+        .update(organizationInvitations)
+        .set({ status: 'EXPIRED' })
+        .where(eq(organizationInvitations.id, inv.id));
+    }
+    throw new ConflictError('invitation expired');
+  }
+  if (normalizeEmail(params.userEmail) !== inv.email) {
+    throw new ForbiddenError('this invitation was sent to a different email');
+  }
+
+  return db.transaction(async (tx) => {
+    // Re-check status inside the tx to close the read→write race (a concurrent accept/revoke).
+    const [fresh] = await tx
+      .select({ status: organizationInvitations.status })
+      .from(organizationInvitations)
+      .where(eq(organizationInvitations.id, inv.id))
+      .limit(1);
+    if (!fresh || fresh.status !== 'PENDING') throw new ConflictError('invitation is no longer pending');
+
+    // Bind the membership. If the user is already a member of this org, keep their existing role
+    // (don't silently change it) — the accept is idempotent and reports alreadyMember.
+    const inserted = await tx
+      .insert(organizationMemberships)
+      .values({ userId: params.userId, organizationId: inv.organizationId, roleId: inv.roleId })
+      .onConflictDoNothing({
+        target: [organizationMemberships.userId, organizationMemberships.organizationId],
+      })
+      .returning({ id: organizationMemberships.id });
+
+    await tx
+      .update(organizationInvitations)
+      .set({ status: 'ACCEPTED', acceptedAt: new Date(), acceptedByUserId: params.userId })
+      .where(eq(organizationInvitations.id, inv.id));
+
+    await recordAudit(tx, {
+      action: 'org.invitation.accept',
+      actorUserId: params.userId,
+      actorType: 'USER',
+      targetType: 'organization',
+      targetId: inv.organizationId,
+      organizationId: inv.organizationId,
+      metadata: { invitationId: inv.id, roleKey: inv.roleKey, alreadyMember: inserted.length === 0 },
+    });
+
+    return {
+      organizationId: inv.organizationId,
+      roleKey: inv.roleKey,
+      alreadyMember: inserted.length === 0,
+    };
   });
 }

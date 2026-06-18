@@ -366,6 +366,10 @@ export class CatalogService implements CatalogProvider {
     // cleared its account (charges_enabled). Otherwise buyer funds can't be routed/settled to the
     // organizer. Read via identity's seam (HR-2). Onboarding: POST /orgs/:orgId/connect/onboarding-link.
     const connect = await getConnectStatus(this.db, orgId);
+    if (connect?.suspended) {
+      // Platform-admin suspension (Phase 6, ADR-012) — a suspended org may not put events on sale.
+      throw new ForbiddenException('org.suspended');
+    }
     if (!connect?.chargesEnabled) {
       throw new ForbiddenException('org.charges_not_enabled');
     }

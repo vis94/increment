@@ -3,10 +3,13 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { orders } from '../../db/schema/ordering';
-import { getUsersByIds } from '../identity/org.service';
+import { findUserByEmail, getUsersByIds } from '../identity/org.service';
 import { RefundService } from '../settlement/refund.service';
 
 type AnyDb = PgDatabase<any, any, any>;
+
+// A uuid-shaped string ⇒ treat a support query as an order id; otherwise as a buyer email.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // "Ever sold" statuses — what counts toward sales/earnings (a refunded order was still a sale).
 const SOLD_STATUSES: ('PAID' | 'PARTIALLY_REFUNDED' | 'REFUNDED')[] = ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'];
@@ -30,6 +33,26 @@ export interface OrderRow {
   refundedCents: number;
   refundable: boolean;
   buyerEmail: string | null;
+  createdAt: string | null;
+}
+
+// Cross-tenant order view for the support surface (carries organizationId so support knows which
+// org an order belongs to). Includes the full money breakdown for the detail view.
+export interface SupportOrderRow {
+  id: string;
+  organizationId: string;
+  eventId: string;
+  buyerId: string;
+  buyerEmail: string | null;
+  status: string;
+  currency: string;
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  feeCents: number;
+  amountCents: number;
+  refundedCents: number;
+  refundable: boolean;
   createdAt: string | null;
 }
 
@@ -109,5 +132,72 @@ export class OrderReportingService {
       buyerEmail: emailById.get(r.buyerId) ?? null,
       createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
     }));
+  }
+
+  // ── Support surface (Phase 6, cross-tenant) ────────────────────────────────────────────────
+  // Ordering owns `orders`, so the cross-tenant support lookup lives here (HR-2); the support
+  // module calls it. Authorization is the support permission at the controller (NOT org scope),
+  // so these intentionally span tenants. Each row carries organizationId.
+
+  private async toSupportRows(
+    rows: (typeof orders.$inferSelect)[],
+  ): Promise<SupportOrderRow[]> {
+    if (rows.length === 0) return [];
+    const refundMap = await this.settlementRefunds.refundedTotalsForOrders(rows.map((r) => r.id));
+    const emails = await getUsersByIds(this.db, [...new Set(rows.map((r) => r.buyerId))]);
+    const emailById = new Map(emails.map((u) => [u.id, u.email]));
+    return rows.map((r) => ({
+      id: r.id,
+      organizationId: r.organizationId,
+      eventId: r.eventId,
+      buyerId: r.buyerId,
+      buyerEmail: emailById.get(r.buyerId) ?? null,
+      status: r.status,
+      currency: r.currency,
+      subtotalCents: r.subtotalCents,
+      discountCents: r.discountCents,
+      taxCents: r.taxCents,
+      feeCents: r.feeCents,
+      amountCents: r.amountCents,
+      refundedCents: refundMap[r.id] ?? 0,
+      refundable: r.status === 'PAID' || r.status === 'PARTIALLY_REFUNDED',
+      createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
+    }));
+  }
+
+  // Find orders by a support query: an order id (uuid) or a buyer email. Cross-tenant.
+  async supportFindOrders(query: string): Promise<SupportOrderRow[]> {
+    const q = query?.trim();
+    if (!q) return [];
+    if (UUID_RE.test(q)) {
+      const rows = await this.db.select().from(orders).where(eq(orders.id, q)).limit(1);
+      return this.toSupportRows(rows);
+    }
+    const user = await findUserByEmail(this.db, q);
+    if (!user) return [];
+    const rows = await this.db
+      .select()
+      .from(orders)
+      .where(eq(orders.buyerId, user.id))
+      .orderBy(desc(orders.createdAt))
+      .limit(200);
+    return this.toSupportRows(rows);
+  }
+
+  async supportGetOrder(orderId: string): Promise<SupportOrderRow | null> {
+    const rows = await this.db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+    const [row] = await this.toSupportRows(rows);
+    return row ?? null;
+  }
+
+  // Orders for one buyer (the "view as" account read). Cross-tenant.
+  async supportOrdersForUser(userId: string): Promise<SupportOrderRow[]> {
+    const rows = await this.db
+      .select()
+      .from(orders)
+      .where(eq(orders.buyerId, userId))
+      .orderBy(desc(orders.createdAt))
+      .limit(200);
+    return this.toSupportRows(rows);
   }
 }

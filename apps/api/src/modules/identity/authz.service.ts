@@ -37,14 +37,25 @@ export async function buildPrincipal(
   }
 
   const byOrg: Record<string, string[]> = {};
+  const platformPermissions: string[] = [];
   let isPlatformAdmin = false;
   for (const m of memberships) {
-    if (m.roleScope === 'PLATFORM' && m.roleKey === ROLE.PLATFORM_ADMIN) {
-      isPlatformAdmin = true;
-      continue; // platform membership's org is synthetic; don't expose it as a tenant
+    if (m.roleScope === 'PLATFORM') {
+      // Platform memberships are bound to a synthetic platform org; never expose it as a tenant.
+      // platform.admin is the all-access super-role; other platform roles (e.g. support.agent)
+      // contribute platform-scoped permissions used by the /support & /admin operational surfaces.
+      if (m.roleKey === ROLE.PLATFORM_ADMIN) isPlatformAdmin = true;
+      else platformPermissions.push(...(permsByRole.get(m.roleId) ?? []));
+      continue;
     }
     byOrg[m.orgId] = [...(byOrg[m.orgId] ?? []), ...(permsByRole.get(m.roleId) ?? [])];
   }
 
-  return { userId: user.id, email: user.email, isPlatformAdmin, memberships: byOrg };
+  return {
+    userId: user.id,
+    email: user.email,
+    isPlatformAdmin,
+    platformPermissions: [...new Set(platformPermissions)],
+    memberships: byOrg,
+  };
 }

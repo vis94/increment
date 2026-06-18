@@ -65,6 +65,11 @@ export const organizations = pgTable(
     // so it's adjustable per customer with no code change (config, not code).
     feeBps: integer('fee_bps'), // basis points of face value (e.g. 500 = 5%)
     feeFlatCents: integer('fee_flat_cents'), // flat add-on per ticket
+    // Platform-admin suspension (Phase 6, ADR-012). A suspended org may not publish events or
+    // take new orders (gated in catalog + ordering); existing tickets remain valid. NULL ⇒ active.
+    // The action is audit-logged (INV-9); reason is the admin's note for the trail.
+    suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+    suspendedReason: text('suspended_reason'),
     ...timestamps,
   },
   (t) => [uniqueIndex('organizations_slug_uq').on(t.slug)],

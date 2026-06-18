@@ -688,6 +688,78 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 6 slice 3 — customer-support surface + impersonation (branch `phase-6-admin-foundation`).**
+  The CS dashboard backend (ADR-012), plus the authorization enabler it needed:
+  - **Authorization model — platform-scoped non-admin roles.** `Principal` gains `platformPermissions`;
+    `can()` does a platform-scoped check when a route has no org in scope (org-scoped business
+    endpoints still require an org membership — INV-3). `buildPrincipal` routes every PLATFORM-scope
+    role's permissions there (only `platform.admin` keeps the all-access bypass) and never exposes the
+    synthetic platform org as a tenant. This lets operational roles exist below super-admin.
+  - **`support.agent` role + `support:lookup`/`refund`/`reissue`/`impersonate` permissions**
+    (data-only, INV-6; `platform.admin` auto-gets them). A support agent is NOT an org member and NOT
+    a super-admin — it acts only through `/support`.
+  - **`modules/support`** (owns no tables): `GET /support/orders[?query]` (order id or buyer email),
+    `/support/orders/:id`, `/support/users[?email]`, `/support/users/:id` (the "view as" account read),
+    `POST .../refund` (resolves the order's org, then the SAME settlement refund path organizers use),
+    `POST .../resend` (re-enqueues the idempotent confirmation), and `POST /support/impersonations`.
+    Cross-tenant order lookup added to ordering's reporting service (HR-2); identity grows
+    `getUserById`/`findUserByEmail` PII read seams. Every action audit-logged (INV-9).
+  - **Impersonation** (ADR-012: explicit, time-boxed, permission-gated, audit-logged): a stateless
+    HMAC-signed grant (`imp_` Bearer, 15-min TTL, `IMPERSONATION_SECRET`) — no new table. The AuthGuard
+    resolves it to the TARGET's principal (their powers, not the agent's) tagged with
+    `impersonatorUserId`; tampered/expired tokens are rejected. `support.impersonate.start` is the
+    audit trust record.
+  - Verified: typecheck + nest build + 119 tests (new `support.test.ts`, `impersonation.test.ts` incl.
+    a real AuthGuard drive) + import-lint all green.
+- 2026-06-18 — **Phase 6 slice 2 — invitation & claim flows (branch `phase-6-admin-foundation`).**
+  Organizer **team management** + **admin-initiated organizer onboarding** (ADR-012), on the existing
+  `organization_invitations` schema (no migration). A token-based claim flow that reuses the §4.2/INV-7
+  GUEST→REGISTERED convergent model:
+  - **New org roles (data-only, INV-6):** `org.manager` (runs events: author/publish/cancel, view
+    orders+payouts, refunds, scan — no member mgmt or Connect control) and `org.staff` (view + scan).
+    Seeded via `ensureRolesSeeded` (render.yaml preDeploy). `INVITABLE_ORG_ROLES` = manager/staff/scanner
+    (owner is reserved for founding member / admin onboarding). New permission `org:create` (admin-only).
+  - **Invitations seam (identity `org.service`):** `createInvitationRow` (opaque single-use token,
+    `randomBytes(32).base64url`, time-boxed 7d), `listInvitations`, `revokeInvitation`, and
+    `acceptInvitation` — email-bound (the claimer's authenticated email must match the invite), binds a
+    membership idempotently (`onConflict` on user+org), marks ACCEPTED, audit-logged (INV-9). Validation
+    runs before the mutation tx so a stale invite is marked EXPIRED durably (a throw inside the tx would
+    roll that back), with an in-tx re-check to close the read→write race.
+  - **`InvitationsService`** wraps create in a tx with the email enqueue (HR-6, new `send-invitation`
+    job + worker handler + `notifications` template) and the audit row. **`InvitationsController`**:
+    `POST/GET/DELETE /orgs/:orgId/invitations` (`org:manage_members`) + `POST /invitations/accept`
+    (auth-only, token-authorized). **Admin onboarding:** `POST /admin/orgs` (`org:create`) creates an
+    ownerless org (audit `org.create`) + an `org.owner` invite; the owner still self-completes Connect
+    KYC (no `charges_enabled` bypass).
+  - Verified: typecheck + nest build + 110 tests (new `invitations.test.ts`: invite→enqueue+audit,
+    claim binds role + merges by email, email-mismatch/double-claim/revoked/expired rejected, admin
+    onboarding creates ownerless org + owner invite) + import-lint all green.
+  - **Web follow-up (deferred to the apps/web slices):** the claim link points at
+    `${WEB_APP_URL}/invite?token=…`; that page + the team-management UI are part of the org-dashboard
+    web slice.
+- 2026-06-18 — **Phase 6 started — admin/RBAC foundation slice (branch `phase-6-admin-foundation`).**
+  First slice of Phase 6 (Admin, support & trust tooling). Establishes the platform-admin spine the
+  console/CS dashboard will hang off, built per ADR-012 (operational surface, owns no tables — acts
+  through providers, HR-2; every privileged write audit-logged, INV-9):
+  - **New PLATFORM-scoped permissions (data-only, INV-6):** `org:view_all`, `org:suspend`,
+    `org:fee_override`, `audit:view` — added to the catalog and auto-granted to `platform.admin`
+    (which takes all permissions). Org roles get none, so an organizer can never suspend itself or
+    read the cross-tenant audit log. `render.yaml` preDeploy (`migrate && seed`) inserts the new
+    permission rows on deploy.
+  - **Org suspension** (migration `0008`: `organizations.suspended_at` + `suspended_reason`, nullable,
+    expand-safe). A suspended org may not **publish** (catalog gate) or take **new orders** (ordering
+    gate, before the PaymentIntent) — existing tickets stay valid; money-safety gate alongside the
+    Phase-5 `charges_enabled` gate. Surfaced on identity's `getConnectStatus` seam (`suspended`).
+  - **Admin fee override** — sets/clears `organizations.fee_bps`/`fee_flat_cents`; the order path
+    resolves the same event → org → default cascade (INV-5), so it's config, not code.
+  - **`modules/admin`** (new operational module, no schema): `GET /admin/orgs`, `GET /admin/orgs/:orgId`,
+    `POST /admin/orgs/:orgId/suspend|unsuspend`, `PATCH /admin/orgs/:orgId/fee`, `GET /admin/audit` —
+    each `@RequirePermissions`-gated; suspend/unsuspend/fee writes record an audit row in the **same
+    tx** as the effect (INV-9), fee override capturing before/after. Identity gains the provider
+    functions (`suspendOrganization`/`unsuspendOrganization`/`setOrgFeeOverride`/admin org reads).
+  - Verified: typecheck + 105 tests (new `admin.test.ts`: suspend blocks publish+sale, unsuspend
+    restores, fee override flows to the resolved fee, audit rows written, only `platform.admin` holds
+    the keys) + import-lint all green.
 - 2026-06-18 — **Phase 5 money-ops core BUILT (branch `phase-5-money-ops`, 5 slices, all green; live
   Stripe verify pending).** The financial-operations layer, all behind the existing seams (Stripe only
   in `settlement`, HR-1; cross-context writes via providers/seams, HR-2; webhook-driven finalization,
