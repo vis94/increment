@@ -13,6 +13,7 @@ import { refundCancelledEventOrders } from './modules/ordering/cancel-event';
 import { createSettlementProvider } from './modules/settlement/create-settlement-provider';
 import { createMailProvider } from './modules/notifications/create-mail-provider';
 import { sendOrderConfirmation } from './modules/notifications/send-confirmation';
+import { sendInvitationEmail } from './modules/notifications/send-invitation';
 
 const OUTBOX_POLL_MS = 1000; // how often the relay drains committed outbox rows into the queue
 
@@ -112,6 +113,16 @@ async function main() {
       const { orderId } = job.data as { orderId: string };
       const { sent } = await sendOrderConfirmation(db, mail, { orderId });
       if (sent) log.log(`Sent order confirmation for ${orderId}`);
+    }
+  });
+
+  // Emails an org-invitation claim link (Phase 6 team management / admin onboarding). Enqueued
+  // in-tx with the invitation; skips if the invite is no longer pending.
+  await boss.work(JOB.SEND_INVITATION, async (jobs) => {
+    for (const job of jobs) {
+      const { invitationId } = job.data as { invitationId: string };
+      const { sent } = await sendInvitationEmail(db, mail, { invitationId });
+      if (sent) log.log(`Sent invitation email for ${invitationId}`);
     }
   });
 

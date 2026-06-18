@@ -6,6 +6,7 @@ import { organizationMemberships, organizations, roles, users } from '../../db/s
 import { events, ticketTypes } from '../../db/schema/catalog';
 import { ticketInventory } from '../../db/schema/ordering';
 import { AdminService } from './admin.service';
+import { InvitationsService } from '../identity/invitations.service';
 import { OrderingService } from '../ordering/ordering.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { MarketingService } from '../marketing/marketing.service';
@@ -42,7 +43,7 @@ async function seedSellableOrg(db: Db) {
   return { orgId: org.id, buyerId: buyer.id, eventId: event.id, ttId: tt.id };
 }
 
-const adminSvc = (db: Db) => new AdminService(db);
+const adminSvc = (db: Db) => new AdminService(db, new InvitationsService(db));
 const catalogSvc = (db: Db) => new CatalogService(db);
 const orderingSvc = (db: Db) => {
   const catalog = new CatalogService(db);

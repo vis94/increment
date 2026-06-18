@@ -65,6 +65,40 @@ export function confirmationText(m: ConfirmationEmailModel): string {
   ].join('\n');
 }
 
+// ─── Organization invitation (Phase 6 team management / admin onboarding) ─────────────────────
+export interface InvitationEmailModel {
+  organizationName: string;
+  roleName: string; // human role label, e.g. 'Organization Staff'
+  claimUrl: string; // single-use, time-boxed claim link
+}
+
+export function invitationSubject(m: InvitationEmailModel): string {
+  return `You've been invited to ${m.organizationName} on Increment`;
+}
+
+export function invitationHtml(m: InvitationEmailModel): string {
+  return `<div style="font-family:system-ui,sans-serif;max-width:520px">
+  <h2 style="margin:0 0 8px">Join ${escapeHtml(m.organizationName)} 🎟️</h2>
+  <p style="color:#444">You've been invited to join <strong>${escapeHtml(m.organizationName)}</strong>
+  as <strong>${escapeHtml(m.roleName)}</strong> on Increment.</p>
+  <p style="margin:20px 0">
+    <a href="${escapeHtml(m.claimUrl)}" style="background:#111;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Accept invitation</a>
+  </p>
+  <p style="color:#888;font-size:13px">Sign in with this email address to accept. This link is single-use and expires soon.
+  If you weren't expecting this, you can ignore it.</p>
+</div>`;
+}
+
+export function invitationText(m: InvitationEmailModel): string {
+  return [
+    `You've been invited to join ${m.organizationName} as ${m.roleName} on Increment.`,
+    '',
+    `Accept your invitation (sign in with this email): ${m.claimUrl}`,
+    '',
+    'This link is single-use and expires soon. If you weren’t expecting this, ignore this email.',
+  ].join('\n');
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

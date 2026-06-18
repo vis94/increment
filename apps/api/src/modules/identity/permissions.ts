@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   // platform.admin, never to org roles, so an organizer can never suspend itself or read the
   // cross-tenant audit log. The guard still checks the permission, not the role name (INV-6).
   ORG_VIEW_ALL: 'org:view_all', // cross-tenant org lookup/listing in the admin console
+  ORG_CREATE: 'org:create', // admin-initiated org creation + owner invite (white-glove onboarding)
   ORG_SUSPEND: 'org:suspend', // suspend/unsuspend an org (halts its selling)
   ORG_FEE_OVERRIDE: 'org:fee_override', // admin override of an org's platform fee config
   AUDIT_VIEW: 'audit:view', // read the append-only audit log (INV-9)

@@ -688,6 +688,32 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 6 slice 2 — invitation & claim flows (branch `phase-6-admin-foundation`).**
+  Organizer **team management** + **admin-initiated organizer onboarding** (ADR-012), on the existing
+  `organization_invitations` schema (no migration). A token-based claim flow that reuses the §4.2/INV-7
+  GUEST→REGISTERED convergent model:
+  - **New org roles (data-only, INV-6):** `org.manager` (runs events: author/publish/cancel, view
+    orders+payouts, refunds, scan — no member mgmt or Connect control) and `org.staff` (view + scan).
+    Seeded via `ensureRolesSeeded` (render.yaml preDeploy). `INVITABLE_ORG_ROLES` = manager/staff/scanner
+    (owner is reserved for founding member / admin onboarding). New permission `org:create` (admin-only).
+  - **Invitations seam (identity `org.service`):** `createInvitationRow` (opaque single-use token,
+    `randomBytes(32).base64url`, time-boxed 7d), `listInvitations`, `revokeInvitation`, and
+    `acceptInvitation` — email-bound (the claimer's authenticated email must match the invite), binds a
+    membership idempotently (`onConflict` on user+org), marks ACCEPTED, audit-logged (INV-9). Validation
+    runs before the mutation tx so a stale invite is marked EXPIRED durably (a throw inside the tx would
+    roll that back), with an in-tx re-check to close the read→write race.
+  - **`InvitationsService`** wraps create in a tx with the email enqueue (HR-6, new `send-invitation`
+    job + worker handler + `notifications` template) and the audit row. **`InvitationsController`**:
+    `POST/GET/DELETE /orgs/:orgId/invitations` (`org:manage_members`) + `POST /invitations/accept`
+    (auth-only, token-authorized). **Admin onboarding:** `POST /admin/orgs` (`org:create`) creates an
+    ownerless org (audit `org.create`) + an `org.owner` invite; the owner still self-completes Connect
+    KYC (no `charges_enabled` bypass).
+  - Verified: typecheck + nest build + 110 tests (new `invitations.test.ts`: invite→enqueue+audit,
+    claim binds role + merges by email, email-mismatch/double-claim/revoked/expired rejected, admin
+    onboarding creates ownerless org + owner invite) + import-lint all green.
+  - **Web follow-up (deferred to the apps/web slices):** the claim link points at
+    `${WEB_APP_URL}/invite?token=…`; that page + the team-management UI are part of the org-dashboard
+    web slice.
 - 2026-06-18 — **Phase 6 started — admin/RBAC foundation slice (branch `phase-6-admin-foundation`).**
   First slice of Phase 6 (Admin, support & trust tooling). Establishes the platform-admin spine the
   console/CS dashboard will hang off, built per ADR-012 (operational surface, owns no tables — acts

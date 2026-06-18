@@ -1,10 +1,11 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { auditLog } from '../../db/schema/audit';
 import { recordAudit } from '../../shared/audit';
 import {
+  createOrganization,
   getOrganizationForAdmin,
   listOrganizationsForAdmin,
   setOrgFeeOverride,
@@ -12,6 +13,8 @@ import {
   unsuspendOrganization,
   type AdminOrganization,
 } from '../identity/org.service';
+import { InvitationsService, type CreatedInvitation } from '../identity/invitations.service';
+import { ROLE } from '../identity/roles';
 
 type AnyDb = PgDatabase<any, any, any>;
 
@@ -22,10 +25,58 @@ type AnyDb = PgDatabase<any, any, any>;
 // is already authorized and just records who did what.
 @Injectable()
 export class AdminService {
-  constructor(@Inject(DB) private readonly db: AnyDb) {}
+  constructor(
+    @Inject(DB) private readonly db: AnyDb,
+    private readonly invitations: InvitationsService,
+  ) {}
 
   listOrganizations(opts: { query?: string } = {}): Promise<AdminOrganization[]> {
     return listOrganizationsForAdmin(this.db, opts);
+  }
+
+  // Admin-initiated (white-glove) onboarding (ADR-012): create the org and email its owner a claim
+  // invite. The owner still completes their OWN Stripe Connect KYC after claiming — admins never
+  // bypass charges_enabled. Org creation + audit commit atomically; the owner invite (its own tx,
+  // with the email enqueue + audit) follows.
+  async createOrgWithOwnerInvite(input: {
+    name: string;
+    slug: string;
+    ownerEmail: string;
+    actorUserId: string;
+    ip: string | null;
+  }): Promise<{ organization: AdminOrganization; invitation: CreatedInvitation }> {
+    const name = input.name?.trim();
+    const slug = input.slug?.trim();
+    const ownerEmail = input.ownerEmail?.trim();
+    if (!name || !slug) throw new BadRequestException('name and slug are required');
+    if (!ownerEmail) throw new BadRequestException('ownerEmail is required');
+
+    const org = await this.db.transaction(async (tx) => {
+      const created = await createOrganization(tx, { name, slug });
+      await recordAudit(tx, {
+        action: 'org.create',
+        actorUserId: input.actorUserId,
+        actorType: 'ADMIN',
+        targetType: 'organization',
+        targetId: created.id,
+        organizationId: created.id,
+        metadata: { name, slug, ownerEmail },
+        ip: input.ip,
+      });
+      return created;
+    });
+
+    const invitation = await this.invitations.createInvitation({
+      organizationId: org.id,
+      email: ownerEmail,
+      roleKey: ROLE.ORG_OWNER,
+      invitedByUserId: input.actorUserId,
+      actorType: 'ADMIN',
+      ip: input.ip,
+    });
+
+    const organization = await this.getOrganization(org.id);
+    return { organization, invitation };
   }
 
   async getOrganization(orgId: string): Promise<AdminOrganization> {

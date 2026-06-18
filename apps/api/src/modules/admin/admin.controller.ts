@@ -14,6 +14,12 @@ import { RequirePermissions } from '../identity/require-permissions.decorator';
 import { PERMISSIONS } from '../identity/permissions';
 import { AdminService } from './admin.service';
 
+interface CreateOrgDto {
+  name?: string;
+  slug?: string;
+  ownerEmail?: string;
+}
+
 interface SuspendDto {
   reason?: string;
 }
@@ -42,6 +48,19 @@ export class AdminController {
   @RequirePermissions(PERMISSIONS.ORG_VIEW_ALL)
   getOrg(@Param('orgId') orgId: string) {
     return this.admin.getOrganization(orgId);
+  }
+
+  // Admin-initiated organizer onboarding: create the org and invite its owner to claim it.
+  @Post('orgs')
+  @RequirePermissions(PERMISSIONS.ORG_CREATE)
+  createOrg(@Body() body: CreateOrgDto = {}, @Req() req: RequestWithPrincipal) {
+    return this.admin.createOrgWithOwnerInvite({
+      name: body.name ?? '',
+      slug: body.slug ?? '',
+      ownerEmail: body.ownerEmail ?? '',
+      actorUserId: req.principal!.userId,
+      ip: clientIp(req),
+    });
   }
 
   @Post('orgs/:orgId/suspend')

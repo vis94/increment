@@ -212,10 +212,17 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     providers per ADR-012, every privileged write audit-logged INV-9) — `GET /admin/orgs[/ :orgId]`,
     `POST .../suspend|unsuspend`, `PATCH .../fee`, `GET /admin/audit`. typecheck + 105 tests +
     import-lint green. See `docs/architecture.md` §12 (2026-06-18).
-  - **Remaining Phase 6 slices:** admin web console UI; CS dashboard + time-boxed audit-logged
-    impersonation; admin-initiated + team-management invitation/claim flows; registered-attendee
-    surface split (my-tickets, profile, consent-at-signup/preference center); GDPR/CCPA DSAR;
-    guarded "reset Connect account".
+  - **Slice 2 — invitation & claim flows ✅ DONE (backend, not yet merged):** organizer team
+    management + admin-initiated onboarding on the existing `organization_invitations` schema (no
+    migration). New roles `org.manager`/`org.staff` + `org:create` permission (data-only). Token-based,
+    email-bound claim that reuses §4.2/INV-7 GUEST→REGISTERED; `InvitationsService`/`InvitationsController`
+    (`/orgs/:orgId/invitations` + `POST /invitations/accept`), `POST /admin/orgs` (ownerless org + owner
+    invite, no KYC bypass), `send-invitation` email job (HR-6), all audit-logged (INV-9). typecheck +
+    build + 110 tests (new `invitations.test.ts`) + import-lint green.
+  - **Remaining Phase 6 slices:** admin web console UI + organizer team-management UI + `/invite` claim
+    page (apps/web); CS dashboard + time-boxed audit-logged impersonation; registered-attendee surface
+    split (my-tickets, profile, consent-at-signup/preference center); GDPR/CCPA DSAR; guarded "reset
+    Connect account".
 - **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
   security review. See the plan for exit criteria and the pre-launch checklist.
 
