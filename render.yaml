@@ -11,8 +11,9 @@ services:
     region: ohio
     plan: standard
     healthCheckPath: /readyz
-    # Expand/contract migrations run before the new version takes traffic.
-    preDeployCommand: node dist/db/migrate.js
+    # Expand/contract migrations + idempotent RBAC seed run before the new version takes traffic,
+    # so newly-added permissions/roles are granted on deploy (seed is onConflictDoNothing-safe).
+    preDeployCommand: node dist/db/migrate.js && node dist/db/seed.js
     envVars:
       - key: NODE_ENV
         value: production
@@ -47,6 +48,9 @@ services:
         fromDatabase:
           name: increment-db
           property: connectionString
+      - key: STRIPE_SECRET_KEY
+        sync: false # Phase 5 — event-cancellation refunds run here; without it the worker would
+                    # fall back to the Fake provider and NOT actually refund via Stripe (HR-1: API only)
 
   - type: redis
     name: increment-redis

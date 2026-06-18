@@ -86,11 +86,18 @@ export function PaymentsPanel({ orgId }: { orgId: string }) {
         <>
           <p className="muted">
             Your details are submitted and Stripe is reviewing them. You can publish events once
-            you’re verified.
+            you’re verified — if Stripe is still asking for information, continue setup to finish it.
           </p>
-          <button className="btn secondary" disabled={busy} onClick={load}>
-            Refresh status
-          </button>
+          <div className="row" style={{ alignItems: 'center' }}>
+            {/* Resume Stripe onboarding — covers the case where verification is incomplete
+                (e.g. an identity document is still required) so the organizer is never stranded. */}
+            <button className="btn" disabled={busy} onClick={setUpPayouts}>
+              {busy ? 'Redirecting…' : 'Continue setup'}
+            </button>
+            <button className="btn secondary" disabled={busy} onClick={load}>
+              Refresh status
+            </button>
+          </div>
         </>
       )}
 

@@ -715,8 +715,18 @@ scaffolding:
     `event.account`. `GET /orgs/:orgId/payouts` (`payout:view`) + a "Recent payouts" panel. Disputes are
     ingested only (evidence/response workflow is Phase 6).
   - New permissions seeded to `org.owner`: `connect:manage/view`, `refund:issue/view`, `event:cancel`.
-    101 tests green, import-lint clean. **Pending:** commit, live Stripe test-mode verify, the rest of
-    Phase 5 already-deferred items.
+    101 tests green, import-lint clean. **Merged to `main`** (merge `b7221df`).
+  - **Staging live-verify — ✅ COMPLETE (2026-06-18).** Confirmed end-to-end in Stripe **test mode** on
+    staging: organizer **Connect Express onboarding** → `account.updated` flipped `charges_enabled` →
+    the **publish gate** blocked before / opened after; **event cancellation** issued a **real Stripe
+    refund** of a destination charge (`reverse_transfer`, full amount, `succeeded`); a **dispute**
+    (`charge.dispute.created`, `needs_response`) and a **payout** (`payout.created`, `pending`) were
+    ingested via the webhook. Two ops fixes landed during verify: `render.yaml` `preDeployCommand` now
+    runs the **idempotent RBAC seed** after migrations (new permissions were stranded as 403s on first
+    deploy), and the **worker** carries `STRIPE_SECRET_KEY` (cancellation refunds run there). Web:
+    a **"Continue setup"** button so an organizer with incomplete Stripe verification isn't stranded.
+    **Deferred follow-up:** a guarded "reset Connect account" path for a stuck account (Phase 6 admin —
+    money-safety: don't orphan an account with a balance).
 - 2026-06-18 — **Phase 4 staging live-verify — COMPLETE; Phase 3 exit criterion closed.** Full chain
   confirmed end-to-end on staging: paid order → signed-QR ticket issued with the **GCP Cloud KMS
   signer live** on `increment-worker` (`GCP_KMS_KEY_NAME` set; no longer the `LocalDevSigner`
