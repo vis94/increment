@@ -9,6 +9,7 @@ import { payments, processedWebhookEvents } from '../../db/schema/settlement';
 import { outbox } from '../../db/schema/outbox';
 import { OrderingService } from './ordering.service';
 import { CatalogService } from '../catalog/catalog.service';
+import { MarketingService } from '../marketing/marketing.service';
 import { FakeSettlementProvider } from '../settlement/fake-settlement.provider';
 import type { SettlementEvent } from '../settlement/settlement-provider';
 import { computeFeeCents, resolveFeePolicy, PLATFORM_DEFAULT_FEE } from './fees';
@@ -50,7 +51,10 @@ async function seed(
   return { orgId: org.id, userId: user.id, eventId: event.id, ttId: tt.id };
 }
 
-const svc = (db: Db) => new OrderingService(db, new FakeSettlementProvider(), new CatalogService(db));
+const svc = (db: Db) => {
+  const catalog = new CatalogService(db);
+  return new OrderingService(db, new FakeSettlementProvider(), catalog, new MarketingService(db, catalog));
+};
 
 function succeeded(orderId: string, amountCents: number, id = 'evt_ok'): SettlementEvent {
   return {

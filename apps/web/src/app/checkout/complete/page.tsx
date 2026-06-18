@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { MarketingNudge } from './MarketingNudge';
 
 // Confirmation landing. Two ways a buyer arrives here:
 //   • real Stripe: redirected from confirmPayment with ?payment_intent=…&redirect_status=…
@@ -9,9 +10,9 @@ import Link from 'next/link';
 export default async function CheckoutCompletePage({
   searchParams,
 }: {
-  searchParams: Promise<{ redirect_status?: string; dev?: string }>;
+  searchParams: Promise<{ redirect_status?: string; dev?: string; order?: string }>;
 }) {
-  const { redirect_status, dev } = await searchParams;
+  const { redirect_status, dev, order } = await searchParams;
   const succeeded = dev === '1' || redirect_status === 'succeeded';
   const processing = redirect_status === 'processing';
 
@@ -29,6 +30,7 @@ export default async function CheckoutCompletePage({
               (Dev mode: payment was simulated via the Fake settlement provider.)
             </p>
           )}
+          {order && <MarketingNudge orderId={order} />}
         </>
       ) : processing ? (
         <>

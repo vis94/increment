@@ -97,7 +97,9 @@ CI against a server Postgres (Phase 2); PGlite is single-connection.
   `identity` (auth + tenancy + RBAC), `catalog` (events/ticket types), `ordering`
   (inventory + the checkout saga — the contention-critical core, never split out),
   `settlement` (Stripe/payments/payouts), `fulfillment` (signed-QR tickets + door scan),
-  `notifications`, `discovery`. The boundary rule (HR-2) is enforced by import-lint.
+  `notifications`, `discovery`, `marketing` (conversion funnel + consent (HR-9) —
+  can't-backfill capture; consent via account/profile + post-purchase nudge, not checkout).
+  The boundary rule (HR-2) is enforced by import-lint.
 - **The checkout saga (`docs/architecture.md` §7) is the heart.** Reservation lifecycle:
   `AVAILABLE → HELD (10-min timer) → RESERVED (payment in flight) → SOLD`, with auto-release
   of expired/abandoned holds via the pg-boss sweeper. The current logic lives in
@@ -171,7 +173,21 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   still open. Branch `phase-4-fulfillment` not yet committed. See the Phase 4 memory for the full list.
 - **Phase 5 — Money ops** — Connect KYC/onboarding (`charges_enabled` gating), payouts,
   reconciliation, refunds/cancellations + disputes, organizer reporting (incl. **sales-tax-collected
-  report**, ADR-011).
+  report**, ADR-011). **Exit criterion — data-collection foundations (can't-backfill plumbing):**
+  marketing-consent capture (HR-9), checkout demographics, and checkout funnel events — schema +
+  write path live and accruing data, even though the demographics/funnel/CRM *dashboards* are later.
+  **API foundation DONE** (branch `phase-5-data-collection`): `marketing.ts` activated (migration
+  `0006`), new `marketing` module + `MarketingProvider` seam. Ordering captures the **funnel**
+  best-effort (never blocks a sale); public `POST /funnel` ingest (top-of-funnel client steps only).
+  **Consent + demographics are NOT collected at checkout** (UX decision 2026-06-17 — guest checkout
+  stays clean): consent rides account signup/profile + a post-purchase nudge, person-demographics on
+  the account profile (Phase 6). `POST /orders/:id/consent` serves the post-purchase nudge.
+  **`apps/web` WIRED:** funnel beacons (EVENT_VIEWED/CHECKOUT_STARTED/ABANDONED + `sessionId` on
+  holds/orders) + the post-purchase consent nudge on the confirmation page. See `docs/architecture.md`
+  §12 (2026-06-17). **#2 is functionally complete.** Remaining bits ride the Phase 6 account surface
+  (consent at signup + profile preference center; person-demographics on the profile). The rest of
+  Phase 5 (Connect/payouts/refunds/reporting) is still ahead. See the
+  [partner feature backlog](memory/partner-feature-backlog.md).
 - **Phase 6 — Admin, support & trust tooling** — platform-admin console (suspend/ban, fee
   overrides, fraud queue), **admin-initiated organizer onboarding** (invite + claim; owner still
   self-completes KYC), CS dashboard (lookup/refund/reissue/transfer), **append-only audit log**

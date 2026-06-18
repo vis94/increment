@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { formatCents } from '@/lib/money';
+import { getSessionId, trackFunnel } from '@/lib/funnel';
 import type { EventPage } from '@/lib/types';
 
 // Checkout state machine (§7 from the buyer's seat):
@@ -52,6 +53,22 @@ export function TicketPurchase({ event }: { event: EventPage }) {
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<OrderResult | null>(null);
 
+  // Funnel: flag whether the buyer entered checkout and whether they submitted payment, so we can
+  // emit ABANDONED if they leave the payment step without paying. Refs (not state) so the unload
+  // handler reads current values without re-subscribing.
+  const startedRef = useRef(false);
+  const submittedRef = useRef(false);
+  useEffect(() => {
+    function onHide() {
+      if (startedRef.current && !submittedRef.current) {
+        trackFunnel(event.id, 'ABANDONED', true); // sendBeacon — survives unload
+        startedRef.current = false; // fire once
+      }
+    }
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, [event.id]);
+
   const lines = useMemo(
     () =>
       event.ticketTypes
@@ -67,10 +84,16 @@ export function TicketPurchase({ event }: { event: EventPage }) {
   async function startCheckout() {
     setBusy(true);
     setError(null);
+    // Funnel: the buyer entered checkout. sessionId stitches this to the server-side HOLD_CREATED /
+    // PAYMENT_STARTED / PURCHASED steps. No marketing input is collected here (guest-clean checkout).
+    startedRef.current = true;
+    const sessionId = getSessionId();
+    trackFunnel(event.id, 'CHECKOUT_STARTED');
     try {
       const hold = await postJson<{ holdGroupId: string }>('/api/holds', {
         eventId: event.id,
         lines,
+        sessionId,
       });
       const address =
         state || postalCode ? { country: 'US', state: state || undefined, postalCode: postalCode || undefined } : undefined;
@@ -79,6 +102,7 @@ export function TicketPurchase({ event }: { event: EventPage }) {
         email,
         code: code || undefined,
         address,
+        sessionId,
       });
       setOrder(res);
     } catch (e) {
@@ -101,10 +125,14 @@ export function TicketPurchase({ event }: { event: EventPage }) {
           Final total includes any discount, sales tax, and service fee — computed by the server.
         </p>
         {isFake ? (
-          <DevFakePayment order={order} onDone={() => router.push('/checkout/complete?dev=1')} />
+          <DevFakePayment
+            order={order}
+            onSubmit={() => (submittedRef.current = true)}
+            onDone={() => router.push(`/checkout/complete?dev=1&order=${order.orderId}`)}
+          />
         ) : stripePromise ? (
           <Elements stripe={stripePromise} options={{ clientSecret: order.clientSecret }}>
-            <StripePayForm />
+            <StripePayForm order={order} onSubmit={() => (submittedRef.current = true)} />
           </Elements>
         ) : (
           <p className="error">
@@ -203,7 +231,7 @@ export function TicketPurchase({ event }: { event: EventPage }) {
   );
 }
 
-function StripePayForm() {
+function StripePayForm({ order, onSubmit }: { order: OrderResult; onSubmit: () => void }) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -213,9 +241,12 @@ function StripePayForm() {
     if (!stripe || !elements) return;
     setBusy(true);
     setError(null);
+    onSubmit(); // funnel: payment submitted — not an abandonment
     const { error: err } = await stripe.confirmPayment({
       elements,
-      confirmParams: { return_url: `${window.location.origin}/checkout/complete` },
+      confirmParams: {
+        return_url: `${window.location.origin}/checkout/complete?order=${order.orderId}`,
+      },
     });
     // On success Stripe redirects to return_url; reaching here means a validation/card error.
     if (err) setError(err.message ?? 'Payment failed');
@@ -238,13 +269,22 @@ function StripePayForm() {
 // Dev-only path: visible ONLY when the API issued a FakeSettlementProvider clientSecret
 // (i.e. Stripe is not configured). Drives the same webhook finalization path as production
 // (HR-5) by posting the fake provider's trusted-JSON webhook.
-function DevFakePayment({ order, onDone }: { order: OrderResult; onDone: () => void }) {
+function DevFakePayment({
+  order,
+  onSubmit,
+  onDone,
+}: {
+  order: OrderResult;
+  onSubmit: () => void;
+  onDone: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function simulate() {
     setBusy(true);
     setError(null);
+    onSubmit(); // funnel: payment submitted — not an abandonment
     try {
       const res = await fetch('/api/webhooks/stripe', {
         method: 'POST',
