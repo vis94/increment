@@ -3,11 +3,39 @@ import { Logger } from '@nestjs/common';
 import type {
   CalculateTaxInput,
   ChargeResult,
+  ConnectAccountStatus,
   CreateChargeInput,
+  CreateConnectAccountInput,
+  DisputeStatusValue,
+  IssueRefundInput,
+  OnboardingLinkInput,
+  PayoutStatusValue,
+  RefundResult,
   SettlementEvent,
+  SettlementEventType,
   SettlementProvider,
   TaxResult,
 } from './settlement-provider';
+
+// Stripe refund.status → our provider-neutral status. Card refunds usually settle to 'succeeded'
+// synchronously; some methods (and pending reversals) report 'pending' first, finalized by webhook.
+function mapRefundStatus(s: string | null): RefundResult['status'] {
+  return s === 'succeeded' ? 'SUCCEEDED' : s === 'failed' || s === 'canceled' ? 'FAILED' : 'PENDING';
+}
+
+// Stripe dispute/payout status → our provider-neutral enums (the rest of the app never sees Stripe values).
+function mapDisputeStatus(s: string): DisputeStatusValue {
+  if (s === 'won') return 'WON';
+  if (s === 'lost') return 'LOST';
+  if (s.includes('under_review')) return 'UNDER_REVIEW';
+  return 'NEEDS_RESPONSE';
+}
+function mapPayoutStatus(s: string | null): PayoutStatusValue {
+  return s === 'paid' ? 'PAID' : s === 'in_transit' ? 'IN_TRANSIT' : s === 'failed' || s === 'canceled' ? 'FAILED' : 'PENDING';
+}
+const isoFromUnix = (n?: number | null): string | undefined => (n ? new Date(n * 1000).toISOString() : undefined);
+const piId = (pi: string | { id: string } | null | undefined): string | undefined =>
+  typeof pi === 'string' ? pi : (pi?.id ?? undefined);
 
 // The ONLY file permitted to import the Stripe SDK (HR-1, enforced by import-lint). Everything
 // else uses SettlementProvider. Implements destination charges w/ application fee (ADR-002):
@@ -97,7 +125,78 @@ export class StripeConnectProvider implements SettlementProvider {
     // Throws on a bad/forged signature — the controller turns that into a 400 (F6 boundary).
     const event = this.stripe.webhooks.constructEvent(rawBody, signature, this.webhookSecret);
 
-    const type: SettlementEvent['type'] =
+    // Chargeback raised/updated (charge.dispute.*). Matched to our payment by the payment intent.
+    if (event.type.startsWith('charge.dispute.')) {
+      const d = event.data.object as Stripe.Dispute;
+      return {
+        id: event.id,
+        type: 'dispute_updated',
+        rawType: event.type,
+        paymentIntentId: piId(d.payment_intent),
+        dispute: {
+          id: d.id,
+          paymentIntentId: piId(d.payment_intent),
+          amountCents: d.amount,
+          currency: d.currency,
+          status: mapDisputeStatus(d.status),
+          reason: d.reason ?? undefined,
+          evidenceDueBy: isoFromUnix(d.evidence_details?.due_by),
+        },
+      };
+    }
+
+    // Payout to an organizer's bank (payout.*) — a Connect event on their connected account
+    // (event.account), mirrored so organizers can see when/how much.
+    if (event.type.startsWith('payout.')) {
+      const p = event.data.object as Stripe.Payout;
+      return {
+        id: event.id,
+        type: 'payout_updated',
+        rawType: event.type,
+        connectedAccountId: event.account ?? undefined,
+        payout: {
+          id: p.id,
+          amountCents: p.amount,
+          currency: p.currency,
+          status: mapPayoutStatus(p.status),
+          arrivalDate: isoFromUnix(p.arrival_date),
+        },
+      };
+    }
+
+    // Refund settled/updated (F10) — reconcile our refund + order state (covers dashboard-issued
+    // refunds too). amount_refunded is cumulative across all refunds on the charge.
+    if (event.type === 'charge.refunded') {
+      const charge = event.data.object as Stripe.Charge;
+      return {
+        id: event.id,
+        type: 'charge_refunded',
+        rawType: event.type,
+        paymentIntentId: typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id,
+        refund: {
+          amountRefundedCents: charge.amount_refunded,
+          refundId: charge.refunds?.data?.[0]?.id,
+        },
+      };
+    }
+
+    // Connect KYC status changes (Phase 5) — sync charges_enabled off this, not a poll.
+    if (event.type === 'account.updated') {
+      const acct = event.data.object as Stripe.Account;
+      return {
+        id: event.id,
+        type: 'account_updated',
+        rawType: event.type,
+        account: {
+          id: acct.id,
+          chargesEnabled: acct.charges_enabled ?? false,
+          payoutsEnabled: acct.payouts_enabled ?? false,
+          detailsSubmitted: acct.details_submitted ?? false,
+        },
+      };
+    }
+
+    const type: SettlementEventType =
       event.type === 'payment_intent.succeeded'
         ? 'payment_succeeded'
         : event.type === 'payment_intent.payment_failed'
@@ -112,5 +211,56 @@ export class StripeConnectProvider implements SettlementProvider {
       paymentIntentId: type === 'unhandled' ? undefined : pi.id,
       amountCents: type === 'unhandled' ? undefined : pi.amount,
     };
+  }
+
+  // ── Connect onboarding (Phase 5 KYC) ─────────────────────────────────────────────────────
+  // Express accounts: Stripe hosts the KYC flow and owns the PII; we hold only the account id
+  // and its capability flags. onboardOrganizer in the §8 interface is realized by these calls.
+
+  async createConnectAccount(input: CreateConnectAccountInput): Promise<{ accountId: string }> {
+    const account = await this.stripe.accounts.create({
+      type: 'express',
+      country: input.country ?? 'US',
+      email: input.email,
+      metadata: { orgId: input.orgId }, // trace a connected account back to our tenant
+      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+    });
+    return { accountId: account.id };
+  }
+
+  async createAccountOnboardingLink(input: OnboardingLinkInput): Promise<{ url: string }> {
+    const link = await this.stripe.accountLinks.create({
+      account: input.accountId,
+      return_url: input.returnUrl,
+      refresh_url: input.refreshUrl,
+      type: 'account_onboarding',
+    });
+    return { url: link.url };
+  }
+
+  async getAccountStatus(accountId: string): Promise<ConnectAccountStatus> {
+    const acct = await this.stripe.accounts.retrieve(accountId);
+    return {
+      chargesEnabled: acct.charges_enabled ?? false,
+      payoutsEnabled: acct.payouts_enabled ?? false,
+      detailsSubmitted: acct.details_submitted ?? false,
+    };
+  }
+
+  // Refund (F10). reverse_transfer + refund_application_fee unwind the destination charge: the
+  // organizer's transfer and the platform fee are clawed back proportionally to the refund amount.
+  // Idempotency key = order id (+ amount) so a retry never issues a second refund. Our free-text
+  // `reason` is stored on our refund row, not sent (Stripe's reason is a fixed 3-value enum).
+  async issueRefund(input: IssueRefundInput): Promise<RefundResult> {
+    const refund = await this.stripe.refunds.create(
+      {
+        payment_intent: input.paymentIntentId,
+        amount: input.amountCents,
+        refund_application_fee: true,
+        reverse_transfer: true,
+      },
+      { idempotencyKey: `refund_${input.orderId}_${input.amountCents}` },
+    );
+    return { refundId: refund.id, status: mapRefundStatus(refund.status), amountCents: refund.amount };
   }
 }

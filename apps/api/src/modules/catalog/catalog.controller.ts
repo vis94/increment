@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import type { RequestWithPrincipal } from '../identity/auth.guard';
 import { RequirePermissions } from '../identity/require-permissions.decorator';
 import { PERMISSIONS } from '../identity/permissions';
 import {
@@ -49,6 +50,13 @@ export class CatalogController {
   @RequirePermissions(PERMISSIONS.EVENT_PUBLISH)
   publish(@Param('orgId') orgId: string, @Param('eventId') eventId: string) {
     return this.catalog.publishEvent(orgId, eventId);
+  }
+
+  @Post(':eventId/cancel')
+  @RequirePermissions(PERMISSIONS.EVENT_CANCEL)
+  cancel(@Param('orgId') orgId: string, @Param('eventId') eventId: string, @Req() req: RequestWithPrincipal) {
+    const ip = (req.headers['x-forwarded-for'] as string | undefined) ?? req.ip ?? null;
+    return this.catalog.cancelEvent(orgId, eventId, req.principal!.userId, ip);
   }
 
   @Post(':eventId/ticket-types')

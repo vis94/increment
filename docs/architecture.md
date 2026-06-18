@@ -688,6 +688,44 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 5 money-ops core BUILT (branch `phase-5-money-ops`, 5 slices, all green; live
+  Stripe verify pending).** The financial-operations layer, all behind the existing seams (Stripe only
+  in `settlement`, HR-1; cross-context writes via providers/seams, HR-2; webhook-driven finalization,
+  HR-5; transactional enqueue, HR-6):
+  - **Connect onboarding + gate (Slice 1).** `SettlementProvider` gains `createConnectAccount` /
+    `createAccountOnboardingLink` / `getAccountStatus`; `account.updated` syncs `charges_enabled` via a
+    `settlement→identity` seam. `catalog.publishEvent` now refuses to put an event on sale until the org
+    is cleared (`org.charges_not_enabled`). Migration `0007` (`organizations.connect_details_submitted`).
+  - **Refunds (Slice 2).** `SettlementProvider.issueRefund` (Stripe `refunds.create`,
+    `reverse_transfer`+`refund_application_fee` to unwind the destination charge, idempotent on order id).
+    `POST /orgs/:orgId/orders/:orderId/refund` (`refund:issue`) → order `REFUNDED`/`PARTIALLY_REFUNDED`,
+    the **first append-only `audit_log` writer (INV-9)**, and ticket revocation on a full refund (new
+    `revoke-tickets` job — wires the long-pending "revoked ticket rejected at the door" leg). The
+    `charge.refunded` webhook reconciles (covers dashboard-issued refunds). Per-order refunds don't
+    restock inventory (F10).
+  - **Event cancellation (Slice 3).** `POST /orgs/:orgId/events/:eventId/cancel` (`event:cancel`) marks
+    the event CANCELLED, audits, and enqueues a `cancel-event-refunds` job that fully refunds every paid
+    order (reusing the per-order path). `createHold` now gates on a PUBLISHED event.
+  - **Reporting (Slice 4).** Ordering owns the report (orders carry the full money breakdown):
+    `GET /orgs/:orgId/reports/sales` (incl. **sales-tax-collected**, ADR-011) and `GET /orgs/:orgId/orders`
+    (`order:view`); refunded totals come from settlement, buyer emails from an identity seam. `apps/web`
+    gains the organizer orders list + per-order **Refund** button + a **Cancel event** button.
+  - **Disputes + payouts (Slice 5).** `charge.dispute.*` → `disputes` and `payout.*` → `payouts` are
+    ingested (deduped, exactly-once) into the settlement tables; payouts map to an org via the Connect
+    `event.account`. `GET /orgs/:orgId/payouts` (`payout:view`) + a "Recent payouts" panel. Disputes are
+    ingested only (evidence/response workflow is Phase 6).
+  - New permissions seeded to `org.owner`: `connect:manage/view`, `refund:issue/view`, `event:cancel`.
+    101 tests green, import-lint clean. **Pending:** commit, live Stripe test-mode verify, the rest of
+    Phase 5 already-deferred items.
+- 2026-06-18 — **Phase 4 staging live-verify — COMPLETE; Phase 3 exit criterion closed.** Full chain
+  confirmed end-to-end on staging: paid order → signed-QR ticket issued with the **GCP Cloud KMS
+  signer live** on `increment-worker` (`GCP_KMS_KEY_NAME` set; no longer the `LocalDevSigner`
+  fallback) → email with QR delivered from a **real verified Resend domain** (off the
+  `onboarding@resend.dev` test sender) → **door scan ADMITTED → re-scan DUPLICATE** (INV-8). The
+  earlier blocker was worker Resend/KMS env, not code. The **Phase 3 exit-criterion e2e** (organizer
+  signup → publish → guest purchase → confirmation + webhook 200) is also verified. **Phase 4 is fully
+  complete.** The only Phase-4 behaviour not yet live-exercisable is the "revoked ticket rejected" leg,
+  which has no HTTP trigger until Phase 5 wires refunds/cancellations to `FulfillmentService.revokeTicket`.
 - 2026-06-17 — **Data-collection foundations ACTIVATED (Phase 5, branch `phase-5-data-collection`).**
   Wired `marketing.ts` into the schema barrel (migration `0006`, expand-only) and resolved the
   placement call left open on 2026-06-16: the three concerns live in **one new `marketing` bounded

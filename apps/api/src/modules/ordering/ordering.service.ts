@@ -72,6 +72,12 @@ export class OrderingService {
     if (!params.eventId) throw new BadRequestException('eventId is required');
     if (!params.lines?.length) throw new BadRequestException('at least one line item is required');
 
+    // Only a live event sells (blocks CANCELLED — whose inventory rows still exist — and DRAFT/
+    // COMPLETED). Without this, a cancelled event could still take holds (Phase 5).
+    const event = await this.catalog.getEvent(params.eventId);
+    if (!event) throw new NotFoundException('event not found');
+    if (event.status !== 'PUBLISHED') throw new BadRequestException('event is not on sale');
+
     const types = await this.catalog.getTicketTypes(params.eventId);
     const byId = new Map(types.map((t) => [t.id, t]));
 

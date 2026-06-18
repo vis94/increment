@@ -10,7 +10,11 @@ import { DiscoveryService } from './discovery.service';
 type Db = Awaited<ReturnType<typeof createTestDb>>['db'];
 
 async function makeOrg(db: Db, name: string, slug: string) {
-  const [org] = await db.insert(organizations).values({ name, slug }).returning({ id: organizations.id });
+  // Cleared Connect account so events can be published (Phase 5 charges_enabled gate).
+  const [org] = await db
+    .insert(organizations)
+    .values({ name, slug, stripeAccountId: `acct_${slug}`, chargesEnabled: true })
+    .returning({ id: organizations.id });
   return org.id;
 }
 

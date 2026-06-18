@@ -2,17 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '../../db/test-db';
-import { organizations } from '../../db/schema/identity';
+import { organizations, users } from '../../db/schema/identity';
 import { events as eventsTable, ticketTypes } from '../../db/schema/catalog';
 import { ticketInventory } from '../../db/schema/ordering';
+import { auditLog } from '../../db/schema/audit';
+import { outbox } from '../../db/schema/outbox';
 import { CatalogService } from './catalog.service';
 
 type Db = Awaited<ReturnType<typeof createTestDb>>['db'];
 
+// Orgs default to a CLEARED Connect account (charges_enabled) so publish-path tests exercise the
+// happy path; the gate itself is covered by its own test below with an un-onboarded org.
 async function makeOrg(db: Db, slug = 'acme') {
   const [org] = await db
     .insert(organizations)
-    .values({ name: 'Acme', slug })
+    .values({ name: 'Acme', slug, stripeAccountId: `acct_${slug}`, chargesEnabled: true })
     .returning({ id: organizations.id });
   return org.id;
 }
@@ -97,6 +101,49 @@ test('publish preconditions: needs an active ticket type, a start time, and a ti
 
   await svc.updateEvent(orgId, bare.id, { timezone: 'America/New_York' });
   assert.equal((await svc.publishEvent(orgId, bare.id)).status, 'PUBLISHED');
+});
+
+test('charges_enabled gate (Phase 5): an un-onboarded org cannot publish', async () => {
+  const { db } = await createTestDb();
+  const svc = new CatalogService(db);
+  // An org with NO cleared Connect account (the default — charges_enabled false).
+  const [org] = await db
+    .insert(organizations)
+    .values({ name: 'NotOnboarded', slug: 'not-onboarded' })
+    .returning({ id: organizations.id });
+  const { event } = await publishableEvent(db, svc, org.id);
+
+  await assert.rejects(() => svc.publishEvent(org.id, event.id), /org\.charges_not_enabled/);
+
+  // Once Stripe clears the account, the same event publishes.
+  await db.update(organizations).set({ chargesEnabled: true }).where(eq(organizations.id, org.id));
+  assert.equal((await svc.publishEvent(org.id, event.id)).status, 'PUBLISHED');
+});
+
+test('cancelEvent marks CANCELLED, audits (INV-9), and enqueues bulk refunds; idempotent', async () => {
+  const { db } = await createTestDb();
+  const svc = new CatalogService(db);
+  const orgId = await makeOrg(db);
+  const [owner] = await db.insert(users).values({ email: 'owner@acme.com', status: 'REGISTERED' }).returning({ id: users.id });
+  const { event } = await publishableEvent(db, svc, orgId);
+  await svc.publishEvent(orgId, event.id);
+
+  const cancelled = await svc.cancelEvent(orgId, event.id, owner.id);
+  assert.equal(cancelled.status, 'CANCELLED');
+
+  const jobs = await db.select().from(outbox).where(eq(outbox.job, 'cancel-event-refunds'));
+  assert.equal(jobs.length, 1, 'bulk-refund job enqueued (HR-6)');
+  assert.equal((jobs[0].data as { eventId: string }).eventId, event.id);
+
+  const audits = await db.select().from(auditLog).where(eq(auditLog.targetId, event.id));
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'event.cancel');
+  assert.equal(audits[0].actorUserId, owner.id);
+
+  // Idempotent — re-cancelling adds no second job or audit.
+  await svc.cancelEvent(orgId, event.id, owner.id);
+  assert.equal((await db.select().from(outbox).where(eq(outbox.job, 'cancel-event-refunds'))).length, 1);
+  assert.equal((await db.select().from(auditLog).where(eq(auditLog.targetId, event.id))).length, 1);
 });
 
 test('tenant scoping (INV-3): another org cannot read or mutate this org’s event', async () => {

@@ -158,19 +158,22 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   per ADR-003). **Merged to `main`** via PR #2 (merge `191b45d`); rate-limit/cleanup follow-up on
   `phase-3-rate-limiting`. **Deferred to Phase 6:** organizer team management (invite staff —
   `organization_invitations` schema exists, flow unbuilt; pairs with admin-invite onboarding).
-  **Remaining to fully close:** staging deploy live-verify (Render API + Vercel web up; organizer
-  signup → publish → guest purchase e2e — the Phase 3 exit criterion).
-- **Phase 4 — Fulfillment** — ✅ **code-complete** (branch `phase-4-fulfillment`). Signed-QR Ed25519
+  **Exit criterion — ✅ DONE (2026-06-18):** staging e2e verified (Render API + Vercel web up;
+  organizer signup → publish → guest purchase → confirmation + webhook 200).
+- **Phase 4 — Fulfillment** — ✅ **COMPLETE & verified on staging** (merged to `main`, PR #4 `09b2bc7`). Signed-QR Ed25519
   tickets via a `TicketSigner` seam (**GCP Cloud KMS** `EC_SIGN_ED25519` / `LocalDevSigner` for
   dev-tests, HR-8), idempotent `issue-tickets` worker (F11), email delivery (`notifications` + a
   **Resend**/console `MailProvider` seam) with QR attachments, offline door scan (online check-and-set
   INV-8 + first-scan-wins reconcile + JWKS/revocation feeds), event-scoped **scan tokens** (2nd auth
   path) + `org.scanner` role, and an offline **scanner PWA** (`apps/web/scan`). Migration `0005`.
-  **Deferred (user will return to these):** (1) a real **Resend sending domain** — currently on the
-  `onboarding@resend.dev` test sender (delivers only to the account owner's email); (2) **GCP KMS env**
-  on `increment-worker` + the Phase 4 staging live-verify (paid order → ticket email → scan ADMITTED →
-  DUPLICATE); (3) the **Phase 3 exit-criterion e2e** (organizer signup → publish → guest purchase),
-  still open. Branch `phase-4-fulfillment` not yet committed. See the Phase 4 memory for the full list.
+  **Merged to `main`** via PR #4 (`09b2bc7`). **Staging live-verify — ✅ COMPLETE (2026-06-18):**
+  full chain confirmed end-to-end — paid order → ticket issued (GCP KMS signer live on
+  `increment-worker`) → email with QR delivered → **door scan ADMITTED → re-scan DUPLICATE**. The
+  earlier blocker was worker/Resend+KMS env on `increment-worker`, not code. A real **Resend sending
+  domain** is now configured (off the `onboarding@resend.dev` test sender). The **Phase 3
+  exit-criterion e2e** (organizer signup → publish → guest purchase) is also **done**. **Phase 4 is
+  fully complete and verified.** Remaining for Phase 5: the "revoked ticket rejected" leg still has no
+  HTTP trigger until refunds/cancellations wire `FulfillmentService.revokeTicket`.
 - **Phase 5 — Money ops** — Connect KYC/onboarding (`charges_enabled` gating), payouts,
   reconciliation, refunds/cancellations + disputes, organizer reporting (incl. **sales-tax-collected
   report**, ADR-011). **Exit criterion — data-collection foundations (can't-backfill plumbing):**
@@ -185,8 +188,13 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   **`apps/web` WIRED:** funnel beacons (EVENT_VIEWED/CHECKOUT_STARTED/ABANDONED + `sessionId` on
   holds/orders) + the post-purchase consent nudge on the confirmation page. See `docs/architecture.md`
   §12 (2026-06-17). **#2 is functionally complete.** Remaining bits ride the Phase 6 account surface
-  (consent at signup + profile preference center; person-demographics on the profile). The rest of
-  Phase 5 (Connect/payouts/refunds/reporting) is still ahead. See the
+  (consent at signup + profile preference center; person-demographics on the profile).
+  **Money-ops core — BUILT (branch `phase-5-money-ops`, 5 slices, all green; live Stripe verify
+  pending):** (1) Connect Express onboarding + `charges_enabled` publish gate; (2) organizer
+  self-serve **refunds** (`settlement.issueRefund` reverses fee+transfer → order REFUNDED/PARTIALLY,
+  audit-log INV-9, ticket revocation); (3) **event cancellation** (bulk buyer refunds via job);
+  (4) organizer **reporting** (sales + **sales-tax-collected**, ADR-011) + the web orders/refund/cancel
+  surface; (5) **disputes** (`charge.dispute.*`) + **payouts** (`payout.*`) webhook ingestion. See the
   [partner feature backlog](memory/partner-feature-backlog.md).
 - **Phase 6 — Admin, support & trust tooling** — platform-admin console (suspend/ban, fee
   overrides, fraud queue), **admin-initiated organizer onboarding** (invite + claim; owner still

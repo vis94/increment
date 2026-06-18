@@ -22,7 +22,10 @@ import {
   SETTLEMENT_PROVIDER,
   type SettlementProvider,
 } from '../settlement/settlement-provider';
+import { ConnectService } from '../settlement/connect.service';
+import { SettlementWebhookService } from '../settlement/settlement-webhook.service';
 import { OrderingService } from './ordering.service';
+import { OrderRefundService } from './refund.service';
 import { IdempotencyInterceptor } from './idempotency.interceptor';
 
 interface HoldLineDto {
@@ -46,6 +49,9 @@ export class OrderingController {
     @Inject(DB) private readonly db: Db,
     private readonly ordering: OrderingService,
     @Inject(SETTLEMENT_PROVIDER) private readonly settlement: SettlementProvider,
+    private readonly connect: ConnectService,
+    private readonly settlementWebhooks: SettlementWebhookService,
+    private readonly refunds: OrderRefundService,
   ) {}
 
   // Rate-limited (Phase 3 bot defense) — holds are the cheapest endpoint to abuse (inventory
@@ -143,6 +149,18 @@ export class OrderingController {
       throw new BadRequestException(`webhook signature verification failed: ${(e as Error).message}`);
     }
 
+    // Connect KYC status changes go to settlement's ops handler (it owns the Stripe account
+    // lifecycle and syncs the org via the identity seam); payment events drive the saga. Both
+    // dedup against processed_webhook_events, so the endpoint stays exactly-once (F6).
+    if (event.type === 'account_updated') {
+      return this.connect.handleOpsEvent(event);
+    }
+    if (event.type === 'charge_refunded') {
+      return this.refunds.handleChargeRefunded(event);
+    }
+    if (event.type === 'dispute_updated' || event.type === 'payout_updated') {
+      return this.settlementWebhooks.handleOpsEvent(event);
+    }
     return this.ordering.handleSettlementEvent(event);
   }
 }

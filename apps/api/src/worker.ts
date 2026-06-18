@@ -8,6 +8,9 @@ import { createDb } from './db/client';
 import { releaseExpiredHolds, releaseAbandonedReservations } from './modules/ordering/inventory';
 import { createTicketSigner } from './modules/fulfillment/create-ticket-signer';
 import { issueTicketsForOrder } from './modules/fulfillment/issue-tickets';
+import { revokeTicketsForOrder } from './modules/fulfillment/revoke-tickets';
+import { refundCancelledEventOrders } from './modules/ordering/cancel-event';
+import { createSettlementProvider } from './modules/settlement/create-settlement-provider';
 import { createMailProvider } from './modules/notifications/create-mail-provider';
 import { sendOrderConfirmation } from './modules/notifications/send-confirmation';
 
@@ -72,6 +75,32 @@ async function main() {
       const { orderId } = job.data as { orderId: string };
       const { issued } = await issueTicketsForOrder(db, signer, { orderId });
       if (issued > 0) log.log(`Issued ${issued} ticket(s) for order ${orderId}`);
+    }
+  });
+
+  // F10 — revoke an order's tickets after a full refund/cancellation, so they're rejected at the
+  // door (revocation-list sync). Idempotent (revoked_at IS NULL guard); enqueued transactionally
+  // with the order → REFUNDED write (HR-6).
+  await boss.work(JOB.REVOKE_TICKETS, async (jobs) => {
+    for (const job of jobs) {
+      const { orderId, organizationId } = job.data as { orderId: string; organizationId: string };
+      const { revoked } = await revokeTicketsForOrder(db, { orderId, organizationId });
+      if (revoked > 0) log.log(`Revoked ${revoked} ticket(s) for order ${orderId}`);
+    }
+  });
+
+  // F10 — when an event is cancelled, fully refund every paid order (which revokes its tickets).
+  // Enqueued by catalog.cancelEvent (HR-6); idempotent + retried per-order via the Stripe key.
+  const settlement = createSettlementProvider();
+  await boss.work(JOB.CANCEL_EVENT_REFUNDS, async (jobs) => {
+    for (const job of jobs) {
+      const { eventId, organizationId, actorUserId } = job.data as {
+        eventId: string;
+        organizationId: string;
+        actorUserId: string;
+      };
+      const { refunded } = await refundCancelledEventOrders(db, settlement, { eventId, organizationId, actorUserId });
+      if (refunded > 0) log.log(`Refunded ${refunded} order(s) for cancelled event ${eventId}`);
     }
   });
 
