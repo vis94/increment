@@ -688,6 +688,18 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 6 slice 6 — admin console + team-management web UIs (branch `phase-6-admin-web`).**
+  The `apps/web` frontends for the already-merged admin/support + invitation backends (web-only — no
+  API change):
+  - **Platform-admin console `/admin`** (`AdminConsole`) — org lookup/search, suspend/unsuspend, fee
+    override, and the append-only audit-log viewer. Client-gated on `isPlatformAdmin` (the API enforces
+    the real platform-scoped authz; a non-admin gets 403s). Session-protected in middleware.
+  - **Organizer team management** (`TeamPanel` on `/dashboard/:orgId`) — invite a teammate to a role
+    (manager/staff/scanner), see pending invites with status, revoke; the one-time claim link is shown
+    on create. Uses the slice-2 `/orgs/:orgId/invitations` API.
+  - `useApi` gained `DELETE` (for revoke). Verified: web `tsc --noEmit` + `next build` (new `/admin`
+    route, expanded org dashboard) green; API unchanged.
+  - **Remaining Phase 6:** GDPR/CCPA DSAR; guarded "reset Connect account."
 - 2026-06-18 — **Phase 6 slice 5 — attendee surface completion (branch `phase-6-attendee-finish`).**
   Finishes the registered-attendee experience (§4.2):
   - **`GET /me/tickets`** (fulfillment `MeTicketsService`/`MeTicketsController`) — the buyer's own

@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 // The organizer dashboard and the registered-attendee account require a session; buyer pages,
 // /invite (which signs in via its own modal), and the /api proxy stay public (guest checkout §4.2 —
 // the API enforces its own auth/RBAC on every protected endpoint).
-const isProtected = createRouteMatcher(['/dashboard(.*)', '/account(.*)']);
+const isProtected = createRouteMatcher(['/dashboard(.*)', '/account(.*)', '/admin(.*)']);
 
 // clerkMiddleware REQUIRES the secret key. Engage it only when Clerk is fully configured;
 // otherwise pass everything through so the buyer flow + /api proxy work even when Clerk is

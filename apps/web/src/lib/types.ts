@@ -89,6 +89,47 @@ export interface UserProfile {
   marketingConsent: boolean;
 }
 
+// ── Organizer team management (Phase 6) ──────────────────────────────────────
+export interface OrgInvitation {
+  id: string;
+  organizationId: string;
+  email: string;
+  roleKey: string;
+  status: string;
+  invitedByUserId: string | null;
+  expiresAt: string;
+  acceptedAt: string | null;
+  createdAt: string | null;
+}
+
+// ── Platform admin console (Phase 6) ─────────────────────────────────────────
+export interface AdminOrg {
+  id: string;
+  name: string;
+  slug: string;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  connectDetailsSubmitted: boolean;
+  feeBps: number | null;
+  feeFlatCents: number | null;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
+  createdAt: string | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  action: string;
+  actorUserId: string | null;
+  actorType: string | null;
+  targetType: string | null;
+  targetId: string | null;
+  organizationId: string | null;
+  metadata: Record<string, unknown> | null;
+  ip: string | null;
+  createdAt: string | null;
+}
+
 export interface OrganizerEvent {
   id: string;
   organizationId: string;
