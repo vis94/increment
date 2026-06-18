@@ -688,6 +688,15 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 4 staging live-verify — COMPLETE; Phase 3 exit criterion closed.** Full chain
+  confirmed end-to-end on staging: paid order → signed-QR ticket issued with the **GCP Cloud KMS
+  signer live** on `increment-worker` (`GCP_KMS_KEY_NAME` set; no longer the `LocalDevSigner`
+  fallback) → email with QR delivered from a **real verified Resend domain** (off the
+  `onboarding@resend.dev` test sender) → **door scan ADMITTED → re-scan DUPLICATE** (INV-8). The
+  earlier blocker was worker Resend/KMS env, not code. The **Phase 3 exit-criterion e2e** (organizer
+  signup → publish → guest purchase → confirmation + webhook 200) is also verified. **Phase 4 is fully
+  complete.** The only Phase-4 behaviour not yet live-exercisable is the "revoked ticket rejected" leg,
+  which has no HTTP trigger until Phase 5 wires refunds/cancellations to `FulfillmentService.revokeTicket`.
 - 2026-06-17 — **Data-collection foundations ACTIVATED (Phase 5, branch `phase-5-data-collection`).**
   Wired `marketing.ts` into the schema barrel (migration `0006`, expand-only) and resolved the
   placement call left open on 2026-06-16: the three concerns live in **one new `marketing` bounded

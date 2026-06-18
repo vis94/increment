@@ -158,19 +158,22 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   per ADR-003). **Merged to `main`** via PR #2 (merge `191b45d`); rate-limit/cleanup follow-up on
   `phase-3-rate-limiting`. **Deferred to Phase 6:** organizer team management (invite staff —
   `organization_invitations` schema exists, flow unbuilt; pairs with admin-invite onboarding).
-  **Remaining to fully close:** staging deploy live-verify (Render API + Vercel web up; organizer
-  signup → publish → guest purchase e2e — the Phase 3 exit criterion).
-- **Phase 4 — Fulfillment** — ✅ **code-complete** (branch `phase-4-fulfillment`). Signed-QR Ed25519
+  **Exit criterion — ✅ DONE (2026-06-18):** staging e2e verified (Render API + Vercel web up;
+  organizer signup → publish → guest purchase → confirmation + webhook 200).
+- **Phase 4 — Fulfillment** — ✅ **COMPLETE & verified on staging** (merged to `main`, PR #4 `09b2bc7`). Signed-QR Ed25519
   tickets via a `TicketSigner` seam (**GCP Cloud KMS** `EC_SIGN_ED25519` / `LocalDevSigner` for
   dev-tests, HR-8), idempotent `issue-tickets` worker (F11), email delivery (`notifications` + a
   **Resend**/console `MailProvider` seam) with QR attachments, offline door scan (online check-and-set
   INV-8 + first-scan-wins reconcile + JWKS/revocation feeds), event-scoped **scan tokens** (2nd auth
   path) + `org.scanner` role, and an offline **scanner PWA** (`apps/web/scan`). Migration `0005`.
-  **Deferred (user will return to these):** (1) a real **Resend sending domain** — currently on the
-  `onboarding@resend.dev` test sender (delivers only to the account owner's email); (2) **GCP KMS env**
-  on `increment-worker` + the Phase 4 staging live-verify (paid order → ticket email → scan ADMITTED →
-  DUPLICATE); (3) the **Phase 3 exit-criterion e2e** (organizer signup → publish → guest purchase),
-  still open. Branch `phase-4-fulfillment` not yet committed. See the Phase 4 memory for the full list.
+  **Merged to `main`** via PR #4 (`09b2bc7`). **Staging live-verify — ✅ COMPLETE (2026-06-18):**
+  full chain confirmed end-to-end — paid order → ticket issued (GCP KMS signer live on
+  `increment-worker`) → email with QR delivered → **door scan ADMITTED → re-scan DUPLICATE**. The
+  earlier blocker was worker/Resend+KMS env on `increment-worker`, not code. A real **Resend sending
+  domain** is now configured (off the `onboarding@resend.dev` test sender). The **Phase 3
+  exit-criterion e2e** (organizer signup → publish → guest purchase) is also **done**. **Phase 4 is
+  fully complete and verified.** Remaining for Phase 5: the "revoked ticket rejected" leg still has no
+  HTTP trigger until refunds/cancellations wire `FulfillmentService.revokeTicket`.
 - **Phase 5 — Money ops** — Connect KYC/onboarding (`charges_enabled` gating), payouts,
   reconciliation, refunds/cancellations + disputes, organizer reporting (incl. **sales-tax-collected
   report**, ADR-011). **Exit criterion — data-collection foundations (can't-backfill plumbing):**
