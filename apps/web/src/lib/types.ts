@@ -71,6 +71,24 @@ export interface MyOrder {
   createdAt: string | null;
 }
 
+export interface MyTicket {
+  id: string;
+  eventId: string;
+  eventTitle: string | null;
+  eventStartsAt: string | null;
+  ticketTypeName: string | null;
+  status: string;
+  qrDataUrl: string | null;
+}
+
+export interface UserProfile {
+  userId: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  marketingConsent: boolean;
+}
+
 export interface OrganizerEvent {
   id: string;
   organizationId: string;

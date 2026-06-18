@@ -5,6 +5,7 @@ import {
   Get,
   Inject,
   Param,
+  Patch,
   Post,
   Req,
   UnauthorizedException,
@@ -12,7 +13,12 @@ import {
 import { DB } from '../../db/db.module';
 import type { Db } from '../../db/client';
 import type { RequestWithPrincipal } from './auth.guard';
-import { createOrganizationWithOwner, getPublicOrganizationsByIds } from './org.service';
+import {
+  createOrganizationWithOwner,
+  getProfile,
+  getPublicOrganizationsByIds,
+  updateProfile,
+} from './org.service';
 import { RequirePermissions } from './require-permissions.decorator';
 import { PERMISSIONS } from './permissions';
 
@@ -32,6 +38,33 @@ export class IdentityController {
       isPlatformAdmin: p.isPlatformAdmin,
       organizations, // [{ id, name, slug }]
     };
+  }
+
+  // Registered-attendee profile + preference center (Phase 6, §4.2). Self data — auth-only.
+  @Get('me/profile')
+  async getProfile(@Req() req: RequestWithPrincipal) {
+    const p = req.principal;
+    if (!p) throw new UnauthorizedException();
+    const profile = await getProfile(this.db, p.userId);
+    if (!profile) throw new UnauthorizedException();
+    return profile;
+  }
+
+  @Patch('me/profile')
+  async updateProfile(
+    @Req() req: RequestWithPrincipal,
+    @Body() body: { name?: string | null; phone?: string | null; marketingConsent?: boolean } = {},
+  ) {
+    const p = req.principal;
+    if (!p) throw new UnauthorizedException();
+    if (body.marketingConsent !== undefined && typeof body.marketingConsent !== 'boolean') {
+      throw new BadRequestException('marketingConsent must be a boolean');
+    }
+    return updateProfile(this.db, p.userId, {
+      name: body.name,
+      phone: body.phone,
+      marketingConsent: body.marketingConsent,
+    });
   }
 
   // Self-serve org signup — the caller becomes org.owner.

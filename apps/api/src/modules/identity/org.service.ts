@@ -251,6 +251,43 @@ export async function findUserByEmail(db: AnyDb, rawEmail: string): Promise<Supp
   return u ? toSupportUser(u) : null;
 }
 
+// ── Attendee profile / preference center (Phase 6, §4.2) ─────────────────────────────────────
+// The registered attendee's own profile + marketing preference. The global marketingConsent flag
+// here is the account-level preference (consent at signup/profile, deferred to Phase 6); per-org
+// marketing consent (HR-9) is the separate append-only log captured by the post-purchase nudge.
+export interface UserProfile {
+  userId: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  marketingConsent: boolean;
+}
+
+export async function getProfile(db: AnyDb, userId: string): Promise<UserProfile | null> {
+  const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  return u
+    ? { userId: u.id, email: u.email, name: u.name, phone: u.phone, marketingConsent: u.marketingConsent }
+    : null;
+}
+
+export async function updateProfile(
+  db: AnyDb,
+  userId: string,
+  patch: { name?: string | null; phone?: string | null; marketingConsent?: boolean },
+): Promise<UserProfile> {
+  const set: Record<string, unknown> = {};
+  if (patch.name !== undefined) set.name = patch.name;
+  if (patch.phone !== undefined) set.phone = patch.phone;
+  if (patch.marketingConsent !== undefined) {
+    set.marketingConsent = patch.marketingConsent;
+    set.marketingConsentAt = new Date();
+  }
+  if (Object.keys(set).length) await db.update(users).set(set).where(eq(users.id, userId));
+  const profile = await getProfile(db, userId);
+  if (!profile) throw new NotFoundError('user');
+  return profile;
+}
+
 // Self-serve org signup (§1): create the organization and make the caller its org.owner.
 export async function createOrganizationWithOwner(
   db: AnyDb,
