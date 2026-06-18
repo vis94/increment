@@ -9,3 +9,4 @@ export * from './fulfillment';
 export * from './notifications';
 export * from './audit';
 export * from './outbox';
+export * from './marketing';

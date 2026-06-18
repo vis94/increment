@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   Inject,
+  Param,
   Post,
   Req,
   UseGuards,
@@ -29,6 +30,11 @@ interface HoldLineDto {
   qty: number;
 }
 
+// Fallback proof-of-consent text (HR-9) recorded when the client doesn't pass the exact opt-in
+// language it showed on the confirmation page.
+const NUDGE_CONSENT_PROOF_TEXT =
+  'Buyer opted in to marketing from this organizer via the post-purchase confirmation page (default text — exact UI copy not supplied).';
+
 // Buyer-facing checkout (§7). These routes are intentionally PUBLIC — guest checkout (§4.2)
 // means a buyer need not be authenticated; the buyer is the authenticated user when present,
 // else a guest resolved by email. (The deliberate exception to "auth+RBAC on every endpoint";
@@ -48,9 +54,13 @@ export class OrderingController {
   @HttpCode(200)
   @UseGuards(new RateLimitGuard({ limit: 20, windowMs: 60_000 }))
   @UseInterceptors(IdempotencyInterceptor)
-  async createHold(@Body() body: { eventId?: string; lines?: HoldLineDto[] }) {
+  async createHold(@Body() body: { eventId?: string; lines?: HoldLineDto[]; sessionId?: string }) {
     if (!body?.eventId) throw new BadRequestException('eventId is required');
-    return this.ordering.createHold({ eventId: body.eventId, lines: body.lines ?? [] });
+    return this.ordering.createHold({
+      eventId: body.eventId,
+      lines: body.lines ?? [],
+      sessionId: body.sessionId ?? null,
+    });
   }
 
   // Rate-limited tighter than holds — each order creates a Stripe PaymentIntent (a real,
@@ -69,6 +79,7 @@ export class OrderingController {
       name?: string;
       code?: string; // promo / discount code
       address?: { country?: string; postalCode?: string; state?: string }; // billing, for sales tax
+      sessionId?: string; // browser session for funnel stitching (passive; no marketing input at checkout)
     },
   ) {
     if (!body?.holdGroupId) throw new BadRequestException('holdGroupId is required');
@@ -89,6 +100,26 @@ export class OrderingController {
       idempotencyKey,
       code: body.code,
       address: body.address ?? null,
+      sessionId: body.sessionId ?? null,
+    });
+  }
+
+  // Post-purchase marketing opt-in nudge (§12). Public + rate-limited — the buyer (often a guest)
+  // is on the confirmation page and may have no session; consent is tied to the order, not auth.
+  // This is the ONLY consent path on the buyer side today (checkout itself collects none).
+  @Post('orders/:orderId/consent')
+  @HttpCode(200)
+  @UseGuards(new RateLimitGuard({ limit: 20, windowMs: 60_000 }))
+  async recordOrderConsent(
+    @Req() req: RequestWithPrincipal,
+    @Param('orderId') orderId: string,
+    @Body() body: { email?: boolean; sms?: boolean; proofText?: string },
+  ) {
+    return this.ordering.recordPostPurchaseConsent({
+      orderId,
+      channels: { email: body?.email, sms: body?.sms },
+      proofText: body?.proofText ?? NUDGE_CONSENT_PROOF_TEXT,
+      ipAddress: req.ip ?? null,
     });
   }
 

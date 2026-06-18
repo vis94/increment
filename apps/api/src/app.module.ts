@@ -8,6 +8,7 @@ import { DiscoveryModule } from './modules/discovery/discovery.module';
 import { OrderingModule } from './modules/ordering/ordering.module';
 import { FulfillmentModule } from './modules/fulfillment/fulfillment.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { MarketingModule } from './modules/marketing/marketing.module';
 import { AuthGuard } from './modules/identity/auth.guard';
 import { PermissionsGuard } from './modules/identity/permissions.guard';
 
@@ -27,6 +28,7 @@ import { PermissionsGuard } from './modules/identity/permissions.guard';
     OrderingModule,
     FulfillmentModule,
     NotificationsModule,
+    MarketingModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -7,6 +7,7 @@ import { events, ticketTypes, discountCodes, discountCodeTicketTypes } from '../
 import { ticketInventory, orders, discountRedemptions } from '../../db/schema/ordering';
 import { OrderingService } from './ordering.service';
 import { CatalogService } from '../catalog/catalog.service';
+import { MarketingService } from '../marketing/marketing.service';
 import { FakeSettlementProvider } from '../settlement/fake-settlement.provider';
 
 type Db = Awaited<ReturnType<typeof createTestDb>>['db'];
@@ -71,8 +72,10 @@ async function makeCode(
   return row.id;
 }
 
-const svc = (db: Db, taxBps = 0) =>
-  new OrderingService(db, new FakeSettlementProvider(taxBps), new CatalogService(db));
+const svc = (db: Db, taxBps = 0) => {
+  const catalog = new CatalogService(db);
+  return new OrderingService(db, new FakeSettlementProvider(taxBps), catalog, new MarketingService(db, catalog));
+};
 
 async function buy(
   s: OrderingService,

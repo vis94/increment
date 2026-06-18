@@ -3,6 +3,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
@@ -32,22 +33,41 @@ import {
   type HoldLine,
 } from './inventory';
 import { computeFeeCents, resolveFeePolicy } from './fees';
+import {
+  MARKETING_PROVIDER,
+  type ConsentChannel,
+  type MarketingProvider,
+} from '../marketing/marketing-provider';
 
 @Injectable()
 export class OrderingService {
+  private readonly log = new Logger(OrderingService.name);
+
   // Driver-agnostic (like inventory.ts's AnyDb): the DI token provides node-postgres in the
   // app, while tests construct this service with PGlite. Both satisfy PgDatabase.
   constructor(
     @Inject(DB) private readonly db: PgDatabase<any, any, any>,
     @Inject(SETTLEMENT_PROVIDER) private readonly settlement: SettlementProvider,
     @Inject(CATALOG_PROVIDER) private readonly catalog: CatalogProvider,
+    @Inject(MARKETING_PROVIDER) private readonly marketing: MarketingProvider,
   ) {}
+
+  // Run a marketing-capture write so it can NEVER fail the checkout it rides along with — a
+  // failure is logged and swallowed (analytics/consent capture is best-effort vs. the sale).
+  private async safelyCapture(label: string, fn: () => Promise<void>): Promise<void> {
+    try {
+      await fn();
+    } catch (e) {
+      this.log.warn(`marketing capture failed (${label}): ${(e as Error).message}`);
+    }
+  }
 
   // POST /holds — AVAILABLE → HELD (§7.3 phase 1). Validates the requested types belong to the
   // event and respect max-per-order, then delegates to the atomic, oversell-proof hold (F1/F9).
   async createHold(params: {
     eventId: string;
     lines: HoldLine[];
+    sessionId?: string | null; // browser session, for funnel stitching (optional)
   }): Promise<{ holdGroupId: string; expiresAt: Date }> {
     if (!params.eventId) throw new BadRequestException('eventId is required');
     if (!params.lines?.length) throw new BadRequestException('at least one line item is required');
@@ -64,13 +84,27 @@ export class OrderingService {
         throw new BadRequestException(`qty exceeds max per order (${tt.maxPerOrder})`);
     }
 
+    let result: { holdGroupId: string; expiresAt: Date };
     try {
-      return await createHoldGroup(this.db, { eventId: params.eventId, lines: params.lines });
+      result = await createHoldGroup(this.db, { eventId: params.eventId, lines: params.lines });
     } catch (e) {
       if (e instanceof InsufficientInventoryError)
         throw new ConflictException({ code: 'INSUFFICIENT_INVENTORY', ticketTypeId: e.ticketTypeId });
       throw e;
     }
+
+    // Funnel: HELD reached (§7). Best-effort; skipped when the client sent no session.
+    if (params.sessionId) {
+      await this.safelyCapture('HOLD_CREATED', () =>
+        this.marketing.recordServerFunnelEvent({
+          eventId: params.eventId,
+          step: 'HOLD_CREATED',
+          sessionId: params.sessionId,
+          holdGroupId: result.holdGroupId,
+        }),
+      );
+    }
+    return result;
   }
 
   // POST /orders — HELD → RESERVED (§7.3 phase 2). Computes amounts server-side (INV-5), writes
@@ -82,6 +116,7 @@ export class OrderingService {
     idempotencyKey: string;
     code?: string; // optional promo/discount code
     address?: TaxAddress | null; // buyer billing address for sales-tax nexus (ADR-011)
+    sessionId?: string | null; // browser session for funnel stitching (best-effort; never affects the sale)
   }): Promise<{ orderId: string; clientSecret: string; amountCents: number }> {
     const [group] = await this.db
       .select()
@@ -175,6 +210,22 @@ export class OrderingService {
       throw e;
     }
 
+    // Funnel: payment initiated (§7). Best-effort; skipped when the client sent no session. The
+    // sale itself captures NO consent or demographics — those live on the account (signup +
+    // profile) and a post-purchase nudge, never the (often guest) checkout. See §12 (2026-06-17).
+    if (params.sessionId) {
+      await this.safelyCapture('PAYMENT_STARTED', () =>
+        this.marketing.recordServerFunnelEvent({
+          eventId: event.id,
+          step: 'PAYMENT_STARTED',
+          sessionId: params.sessionId,
+          userId: params.buyerId,
+          holdGroupId: params.holdGroupId,
+          orderId: order.id,
+        }),
+      );
+    }
+
     // HR-4 — the network call to Stripe happens AFTER the order tx has committed.
     const charge = await this.settlement.createCharge({
       orderId: order.id,
@@ -192,6 +243,41 @@ export class OrderingService {
     return { orderId: order.id, clientSecret: charge.clientSecret, amountCents: order.amountCents };
   }
 
+  // Post-purchase marketing opt-in (the confirmation-page nudge, §12 2026-06-17). NOT at checkout
+  // — a separate, explicit buyer action after the sale. Resolves the buyer + organizer from the
+  // order (ordering owns it; HR-2) and records consent through the marketing seam (HR-9). The
+  // order id is an unguessable UUID and this only ever GRANTS (fail-safe); a signed post-purchase
+  // token can harden it later. Unlike the funnel, this is a deliberate action, so failures surface.
+  async recordPostPurchaseConsent(params: {
+    orderId: string;
+    channels: { email?: boolean; sms?: boolean };
+    proofText?: string | null;
+    ipAddress?: string | null;
+  }): Promise<{ status: 'recorded'; channels: ConsentChannel[] }> {
+    const [order] = await this.db
+      .select({ buyerId: orders.buyerId, organizationId: orders.organizationId })
+      .from(orders)
+      .where(eq(orders.id, params.orderId));
+    if (!order) throw new NotFoundException('order not found');
+
+    const channels: ConsentChannel[] = [];
+    if (params.channels.email) channels.push('EMAIL');
+    if (params.channels.sms) channels.push('SMS');
+
+    for (const channel of channels) {
+      await this.marketing.recordConsent({
+        organizationId: order.organizationId,
+        userId: order.buyerId,
+        channel,
+        status: 'GRANTED',
+        source: 'post_purchase_nudge',
+        proofText: params.proofText ?? null,
+        ipAddress: params.ipAddress ?? null,
+      });
+    }
+    return { status: 'recorded', channels };
+  }
+
   // Webhook completion (§7.3 phase 3, HR-5). Verified+normalized upstream by the controller.
   // Dedup (processed_webhook_events) and the status-guarded state transition run in ONE tx so
   // a duplicate/retried delivery is exactly-once (F6) and a mid-flight failure replays (F5).
@@ -207,7 +293,7 @@ export class OrderingService {
     }
 
     const [order] = await this.db
-      .select({ id: orders.id })
+      .select({ id: orders.id, eventId: orders.eventId, holdGroupId: orders.holdGroupId })
       .from(orders)
       .where(eq(orders.paymentIntentId, evt.paymentIntentId));
 
@@ -217,7 +303,7 @@ export class OrderingService {
 
     const payment = { paymentIntentId: evt.paymentIntentId, amountCents: evt.amountCents };
 
-    return this.db.transaction(async (tx) => {
+    const result = await this.db.transaction(async (tx) => {
       const inserted = await tx
         .insert(processedWebhookEvents)
         .values({ eventId: evt.id, type: evt.rawType })
@@ -233,5 +319,19 @@ export class OrderingService {
       await markOrderPaymentFailed(tx, { orderId: order.id, payment });
       return { status: 'payment_failed' as const };
     });
+
+    // Funnel: conversion. Server-emitted (no browser session here) — stitched via order/hold ids.
+    // Outside the tx and best-effort, so it can never affect exactly-once finalization (F6).
+    if (result.status === 'finalized') {
+      await this.safelyCapture('PURCHASED', () =>
+        this.marketing.recordServerFunnelEvent({
+          eventId: order.eventId,
+          step: 'PURCHASED',
+          orderId: order.id,
+          holdGroupId: order.holdGroupId,
+        }),
+      );
+    }
+    return result;
   }
 }

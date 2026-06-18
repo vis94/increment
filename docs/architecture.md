@@ -316,6 +316,7 @@ is via injected interfaces + domain events.
 | **Fulfillment** | issued tickets, QR/barcodes, transfers, door scan/validation | Post-purchase + scanning app. Extraction seam. |
 | **Notifications** | email/SMS confirmations, reminders | Async, queue + workers. Extraction seam. |
 | **Discovery** | public search, event pages, SEO | Read-optimized. Extraction seam. |
+| **Marketing** | conversion funnel, marketing consent (HR-9), optional post-purchase survey | Can't-backfill capture layer (Phase 5). Funnel captured for everyone (passive); consent rides account/profile + post-purchase nudge, person-demographics on the account profile — never the checkout. Exposes `MarketingProvider` write seam; reads catalog for tenant. Dashboards later. |
 
 > **Operational surfaces (not data-owning contexts).** The **platform-admin console** and
 > **customer-support dashboard** own no tables. They act on the contexts above strictly through
@@ -659,6 +660,15 @@ Non-negotiable. Coding agents: do not violate; flag instead.
 - **HR-8** — The **ticket signing private key lives ONLY in the `fulfillment`
   module/service** and is never shipped to scanners or any client. Scanner apps receive
   **public keys only**. (ADR-009)
+- **HR-9** — **No marketing message (email/SMS) is sent without a recorded, timestamped
+  `GRANTED` consent row** for that `(buyer, organization, channel)`, and a later `WITHDRAWN`
+  is honored before send. **Transactional** messages (receipts, ticket delivery, event
+  updates) are not marketing and are exempt. Consent is captured at the source (checkout
+  opt-in, preference center) with proof (opt-in text + IP), stored append-only so consent
+  history is auditable. *Why now:* consent, **checkout demographics** (PII — governed by
+  INV-9's PII export/delete + DSAR), and **funnel events** are can't-backfill data; their
+  capture is a **Phase 5 exit criterion** even though the reports/CRM are later. Schema seed:
+  `apps/api/src/db/schema/marketing.ts`.
 
 ---
 
@@ -678,6 +688,47 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-17 — **Data-collection foundations ACTIVATED (Phase 5, branch `phase-5-data-collection`).**
+  Wired `marketing.ts` into the schema barrel (migration `0006`, expand-only) and resolved the
+  placement call left open on 2026-06-16: the three concerns live in **one new `marketing` bounded
+  context** (§4) — not split across identity/discovery — exposing a `MarketingProvider` write seam.
+  **Capture is split by data type, not lumped into "checkout":**
+  - **Funnel (passive)** — captured for *everyone*, guest or registered, since it asks the buyer
+    nothing. Ordering emits `HOLD_CREATED`/`PAYMENT_STARTED`/`PURCHASED` **through the seam** (HR-2,
+    mirroring the `recordRedemption` pattern), **best-effort** so a capture failure is logged and
+    swallowed — it can **never fail a sale** (the `inventory.ts` core is untouched). A public
+    `POST /funnel` ingest takes top-of-funnel **client** steps (`EVENT_VIEWED/CHECKOUT_STARTED/
+    ABANDONED`) with the tenant derived server-side; conversion steps are server-written only, so
+    conversions can't be spoofed. `funnel_events.session_id` is nullable so webhook-emitted
+    `PURCHASED` stitches via `order_id`/`hold_group_id`.
+  - **Consent (HR-9) + demographics** are **deliberately NOT collected at checkout** — pestering a
+    (usually guest) buyer for demographics mid-purchase is bad UX and tanks conversion (matches
+    Tixr: demographics live in *My Profile*, door data is "collect after purchase"). Consent rides
+    **account signup + a profile preference center + an optional post-purchase nudge** ("create an
+    account to save your tickets & get updates"). The nudge is served by `POST /orders/:orderId/consent`
+    (ordering owns the order, resolves buyer+org, records via the seam — HR-2); it only ever GRANTS
+    (fail-safe) and the order id is an unguessable UUID. **Person-demographics live on the account
+    profile** (Phase 6 buyer self-service). The seam's `recordConsent`/`recordCheckoutDemographics`
+    are the primitives those flows call; `checkout_demographics` is reserved for an optional
+    *post-purchase per-event survey* ("how did you hear about this event?"), never a checkout gate.
+    Guests are still not a data black hole — we keep their email, purchase, and funnel path, and the
+    GUEST→REGISTERED merge links it up if they register.
+  - **`apps/web` wired (2026-06-17):** funnel beacons fire for every visitor — `EVENT_VIEWED` on the
+    event page, `CHECKOUT_STARTED` on entering checkout, `ABANDONED` (sendBeacon on unload) if the
+    buyer leaves the payment step without paying — with a persisted `sessionId` also passed to
+    `/holds` + `/orders` so the server steps stitch. The confirmation page shows the post-purchase
+    consent nudge. **Remaining:** consent at account signup + a profile preference center, and
+    person-demographics on the profile — both ride the Phase 6 account surface (not built yet).
+    Reporting/CRM dashboards remain later (Phase 5/6).
+- 2026-06-16 — **Data-collection foundations + HR-9 (marketing consent).** Partner feedback
+  surfaced demographics/funnel/CRM reporting wants; those *dashboards* are later, but their
+  data can't be backfilled. Added **HR-9** (no marketing send without recorded consent;
+  transactional exempt) and made consent capture + checkout demographics + funnel events a
+  **Phase 5 exit criterion**. Design committed as a non-activated schema stub
+  (`apps/api/src/db/schema/marketing.ts`: `marketing_consent` append-only, `checkout_demographics`
+  PII, `funnel_events` stream) — deliberately kept out of the schema barrel so no migration is
+  generated until Phase 5 wires it up. The bounded-context placement (one marketing module vs.
+  consent→identity / funnel→discovery) is deferred to activation.
 - 2026-06-16 — Phase 4 (Fulfillment) — **code-complete** (branch `phase-4-fulfillment`). Signed-QR
   ticket issuance, email delivery, and the offline door scanner, all behind seams so dev/tests run
   with no cloud accounts:

@@ -43,6 +43,13 @@
       "when": 1781590136654,
       "tag": "0005_absurd_skullbuster",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1781763795016,
+      "tag": "0006_quick_chamber",
+      "breakpoints": true
     }
   ]
 }
