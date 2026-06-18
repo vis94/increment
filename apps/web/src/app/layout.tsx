@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { ClerkProvider, SignedIn, SignedOut, SignInButton, UserButton } from '@clerk/nextjs';
+import { ClerkProvider } from '@clerk/nextjs';
 import { isClerkConfigured } from '@/lib/clerk';
+import { SiteNav } from './SiteNav';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -13,27 +13,7 @@ function Shell({ children, clerkEnabled }: { children: React.ReactNode; clerkEna
   return (
     <html lang="en">
       <body>
-        <nav className="nav">
-          <Link href="/" className="brand">
-            Increment
-          </Link>
-          <div className="links">
-            <Link href="/">Events</Link>
-            <Link href="/dashboard">Organizer dashboard</Link>
-            {clerkEnabled && (
-              <>
-                <SignedOut>
-                  <SignInButton mode="modal">
-                    <button className="btn secondary">Sign in</button>
-                  </SignInButton>
-                </SignedOut>
-                <SignedIn>
-                  <UserButton />
-                </SignedIn>
-              </>
-            )}
-          </div>
-        </nav>
+        <SiteNav clerkEnabled={clerkEnabled} />
         <main className="container">{children}</main>
       </body>
     </html>
