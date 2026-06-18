@@ -188,8 +188,13 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   **`apps/web` WIRED:** funnel beacons (EVENT_VIEWED/CHECKOUT_STARTED/ABANDONED + `sessionId` on
   holds/orders) + the post-purchase consent nudge on the confirmation page. See `docs/architecture.md`
   §12 (2026-06-17). **#2 is functionally complete.** Remaining bits ride the Phase 6 account surface
-  (consent at signup + profile preference center; person-demographics on the profile). The rest of
-  Phase 5 (Connect/payouts/refunds/reporting) is still ahead. See the
+  (consent at signup + profile preference center; person-demographics on the profile).
+  **Money-ops core — BUILT (branch `phase-5-money-ops`, 5 slices, all green; live Stripe verify
+  pending):** (1) Connect Express onboarding + `charges_enabled` publish gate; (2) organizer
+  self-serve **refunds** (`settlement.issueRefund` reverses fee+transfer → order REFUNDED/PARTIALLY,
+  audit-log INV-9, ticket revocation); (3) **event cancellation** (bulk buyer refunds via job);
+  (4) organizer **reporting** (sales + **sales-tax-collected**, ADR-011) + the web orders/refund/cancel
+  surface; (5) **disputes** (`charge.dispute.*`) + **payouts** (`payout.*`) webhook ingestion. See the
   [partner feature backlog](memory/partner-feature-backlog.md).
 - **Phase 6 — Admin, support & trust tooling** — platform-admin console (suspend/ban, fee
   overrides, fraud queue), **admin-initiated organizer onboarding** (invite + claim; owner still

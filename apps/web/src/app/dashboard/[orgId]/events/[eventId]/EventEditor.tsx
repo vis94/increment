@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useApi } from '@/lib/useApi';
 import { formatCents } from '@/lib/money';
 import type { EventDetail, OrganizerEvent } from '@/lib/types';
+import { EventSales } from './EventSales';
 
 export function EventEditor({ orgId, eventId }: { orgId: string; eventId: string }) {
   const api = useApi();
@@ -36,6 +37,25 @@ export function EventEditor({ orgId, eventId }: { orgId: string; eventId: string
       setNotice('Event published — it is now live and on sale.');
       load();
     } catch (e) {
+      const msg = (e as Error).message;
+      // Phase 5 gate: org hasn't completed Stripe Connect KYC yet (charges_enabled false).
+      setError(
+        msg === 'org.charges_not_enabled'
+          ? 'Finish payout setup before publishing — set up payouts on your Events dashboard.'
+          : msg,
+      );
+    }
+  }
+
+  async function cancelEvent() {
+    if (!window.confirm('Cancel this event? Every buyer is refunded in full and their tickets are revoked. This cannot be undone.')) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await api('POST', `/orgs/${orgId}/events/${eventId}/cancel`, {});
+      setNotice('Event cancelled — buyers are being refunded and tickets revoked.');
+      load();
+    } catch (e) {
       setError((e as Error).message);
     }
   }
@@ -58,16 +78,37 @@ export function EventEditor({ orgId, eventId }: { orgId: string; eventId: string
       <EventDetailsForm orgId={orgId} event={event} onSaved={load} onError={setError} />
       <TicketTypes detail={detail} orgId={orgId} eventId={eventId} onChange={load} onError={setError} />
 
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Publish</h3>
-        <p className="muted">
-          Publishing seeds ticket inventory and puts the event on sale. It needs at least one active
-          ticket type, a start time, and a timezone.
-        </p>
-        <button className="btn" onClick={publish}>
-          {published ? 'Re-publish (sync)' : 'Publish event'}
-        </button>
-      </div>
+      {event.status === 'CANCELLED' ? (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Cancelled</h3>
+          <p className="muted">This event is cancelled. Buyers have been refunded and their tickets revoked.</p>
+        </div>
+      ) : (
+        <>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Publish</h3>
+            <p className="muted">
+              Publishing seeds ticket inventory and puts the event on sale. It needs at least one active
+              ticket type, a start time, and a timezone.
+            </p>
+            <button className="btn" onClick={publish}>
+              {published ? 'Re-publish (sync)' : 'Publish event'}
+            </button>
+          </div>
+
+          {published && <EventSales orgId={orgId} eventId={eventId} />}
+
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Cancel event</h3>
+            <p className="muted">
+              Cancels the event and refunds every buyer in full, revoking their tickets. This cannot be undone.
+            </p>
+            <button className="btn secondary" onClick={cancelEvent}>
+              Cancel event
+            </button>
+          </div>
+        </>
+      )}
 
       <DoorScanner orgId={orgId} eventId={eventId} onError={setError} />
     </>

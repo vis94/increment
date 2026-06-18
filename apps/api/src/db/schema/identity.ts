@@ -57,6 +57,9 @@ export const organizations = pgTable(
     stripeAccountId: text('stripe_account_id'),
     chargesEnabled: boolean('charges_enabled').notNull().default(false),
     payoutsEnabled: boolean('payouts_enabled').notNull().default(false),
+    // KYC form submitted (Phase 5). Distinguishes "never onboarded" from "submitted, pending
+    // Stripe review" from "cleared" (charges_enabled) — drives the organizer onboarding UI.
+    connectDetailsSubmitted: boolean('connect_details_submitted').notNull().default(false),
     // Platform fee config (ADR-002). NULL ⇒ fall back to the platform default. Fee is
     // resolved server-side per order (INV-5), cascading event → org → platform default,
     // so it's adjustable per customer with no code change (config, not code).

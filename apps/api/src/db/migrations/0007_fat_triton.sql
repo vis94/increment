@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "connect_details_submitted" boolean DEFAULT false NOT NULL;

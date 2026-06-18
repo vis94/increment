@@ -4,6 +4,8 @@
 export const JOB = {
   ISSUE_TICKETS: 'issue-tickets',
   SEND_CONFIRMATION: 'send-confirmation',
+  REVOKE_TICKETS: 'revoke-tickets', // Phase 5: revoke an order's tickets on full refund/cancellation
+  CANCEL_EVENT_REFUNDS: 'cancel-event-refunds', // Phase 5: refund every paid order of a cancelled event
   SWEEP_HOLDS: 'sweep-holds',
   SWEEP_RESERVATIONS: 'sweep-reservations',
 } as const;

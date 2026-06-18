@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -10,6 +11,10 @@ import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { events, ticketTypes, discountCodes, discountCodeTicketTypes } from '../../db/schema/catalog';
 import { ticketInventory, discountRedemptions } from '../../db/schema/ordering';
+import { getConnectStatus } from '../identity/org.service';
+import { recordAudit } from '../../shared/audit';
+import { enqueueInTx } from '../../shared/queue/outbox';
+import { JOB } from '../../shared/queue/queue';
 import type {
   CatalogEvent,
   CatalogProvider,
@@ -357,6 +362,14 @@ export class CatalogService implements CatalogProvider {
       throw new BadRequestException(`cannot publish a ${event.status.toLowerCase()} event`);
     }
 
+    // Money-safety gate (Phase 5): an org may not put an event on sale until Stripe Connect has
+    // cleared its account (charges_enabled). Otherwise buyer funds can't be routed/settled to the
+    // organizer. Read via identity's seam (HR-2). Onboarding: POST /orgs/:orgId/connect/onboarding-link.
+    const connect = await getConnectStatus(this.db, orgId);
+    if (!connect?.chargesEnabled) {
+      throw new ForbiddenException('org.charges_not_enabled');
+    }
+
     const types = await this.db
       .select()
       .from(ticketTypes)
@@ -379,6 +392,40 @@ export class CatalogService implements CatalogProvider {
         .set({ status: 'PUBLISHED' })
         .where(eq(events.id, eventId))
         .returning();
+      return row;
+    });
+  }
+
+  // Cancel an event (Phase 5). Marks it CANCELLED (blocking new sales — createHold gates on
+  // PUBLISHED) and enqueues the bulk buyer-refund job transactionally (HR-6): the worker fully
+  // refunds every paid order and revokes its tickets. Idempotent — re-cancelling is a no-op.
+  // Privileged + money-affecting, so it's written to the audit log (INV-9).
+  async cancelEvent(
+    orgId: string,
+    eventId: string,
+    actorUserId: string,
+    ip?: string | null,
+  ): Promise<CatalogEvent> {
+    const event = await this.loadOwnedEvent(this.db, orgId, eventId);
+    if (event.status === 'CANCELLED') return event; // idempotent — refunds already enqueued
+    if (event.status === 'COMPLETED') throw new BadRequestException('cannot cancel a completed event');
+
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(events)
+        .set({ status: 'CANCELLED' })
+        .where(eq(events.id, eventId))
+        .returning();
+      await recordAudit(tx, {
+        action: 'event.cancel',
+        actorUserId,
+        targetType: 'event',
+        targetId: eventId,
+        organizationId: orgId,
+        metadata: { title: event.title, previousStatus: event.status },
+        ip: ip ?? null,
+      });
+      await enqueueInTx(tx, JOB.CANCEL_EVENT_REFUNDS, { eventId, organizationId: orgId, actorUserId });
       return row;
     });
   }

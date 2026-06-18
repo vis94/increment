@@ -50,6 +50,13 @@
       "when": 1781763795016,
       "tag": "0006_quick_chamber",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1781770683610,
+      "tag": "0007_fat_triton",
+      "breakpoints": true
     }
   ]
 }
