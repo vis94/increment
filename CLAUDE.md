@@ -208,10 +208,17 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   security review. See the plan for exit criteria and the pre-launch checklist.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
-**Phases 0–3 are merged on `main`** (Phase 2 via PR #1, Phase 3 via PR #2). Phase 3 is code-complete
-and being live-verified on staging; **Phase 4 — Fulfillment is next** (branch off `main`; needs the
-KMS account). See the project memory (`memory/`) for the in-flight deploy/verify state and the
-deferred follow-ups so a new session resumes without losing context.
+**Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
+landed via PRs; Phase 4 via PR #4; **Phase 5 (data-collection + money-ops core) via direct merges**
+(`4e9893d`, `b7221df`) plus the post-verify wrap-up (`0cc5112`). **Phase 6 — Admin, support & trust
+tooling is next** (branch off `main`). Phase 6 also absorbs items deferred from earlier phases:
+organizer **team management** (invite staff — Phase 3), consent-at-signup + profile preference center
++ person-demographics on the profile (Phase 5 data-collection), and a guarded **"reset Connect
+account"** path (Phase 5 money-ops). The user also wants Phase 6 to deliver a **registered-attendee
+experience on the main site, cleanly separated from the organizer dashboard** (one Clerk identity,
+two non-overlapping surfaces with a context switch — not mutually-exclusive accounts). See the
+project memory (`memory/`) — especially [Phase 6 kickoff](memory/phase-6-admin-trust.md) — so a new
+session resumes without losing context.
 
 ## How to work here
 
