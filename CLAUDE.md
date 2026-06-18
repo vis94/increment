@@ -235,9 +235,12 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     `GET /me/tickets` (issued tickets + server-rendered QR data URL, no web QR dep) and `GET/PATCH
     /me/profile` (profile + account-level marketing consent). Web: account sub-nav + `/account/tickets`
     (QR) + `/account/profile` preference center. API 126 tests + lint green; web `tsc` + `next build` green.
-  - **Remaining Phase 6 slices:** admin-console + team-management web UIs; GDPR/CCPA DSAR; guarded "reset
-    Connect account". (`IMPERSONATION_SECRET` env must be set in the platform secret store before CS
-    impersonation is used in prod.)
+  - **Slice 6 — admin console + team-management web UIs ✅ DONE (not yet merged, branch `phase-6-admin-web`):**
+    `/admin` platform-admin console (org lookup/suspend/fee/audit-log, client-gated on isPlatformAdmin)
+    + organizer `TeamPanel` on `/dashboard/:orgId` (invite/list/revoke). Web-only; `useApi` gained
+    `DELETE`. web tsc + next build green.
+  - **Remaining Phase 6 slices:** GDPR/CCPA DSAR; guarded "reset Connect account". (`IMPERSONATION_SECRET`
+    env must be set in the platform secret store before CS impersonation is used in prod.)
 - **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
   security review. See the plan for exit criteria and the pre-launch checklist.
 
