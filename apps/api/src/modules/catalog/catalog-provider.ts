@@ -1,5 +1,5 @@
 import type { PgDatabase } from 'drizzle-orm/pg-core';
-import type { events, ticketTypes } from '../../db/schema/catalog';
+import type { events, ticketTypes, venues } from '../../db/schema/catalog';
 
 // A priced line being purchased — the input the discount engine needs to compute a reduction.
 export interface DiscountLine {
@@ -35,6 +35,7 @@ export const CATALOG_PROVIDER = Symbol('CATALOG_PROVIDER');
 
 export type CatalogEvent = typeof events.$inferSelect;
 export type CatalogTicketType = typeof ticketTypes.$inferSelect;
+export type CatalogVenue = typeof venues.$inferSelect;
 
 export interface CatalogProvider {
   // The event, or null if it doesn't exist. Callers check `status === 'PUBLISHED'` before sale.
@@ -42,12 +43,19 @@ export interface CatalogProvider {
   // All ticket types for an event (any status); the caller filters to sellable ones.
   getTicketTypes(eventId: string): Promise<CatalogTicketType[]>;
   // Public discovery reads:
-  // PUBLISHED events only, paginated, soonest-first — the marketplace listing.
-  listPublishedEvents(opts: { limit: number; offset: number }): Promise<CatalogEvent[]>;
+  // PUBLISHED events only, paginated, soonest-first — the marketplace listing. Optional
+  // category facet narrows the listing (the Discover category chips).
+  listPublishedEvents(opts: {
+    limit: number;
+    offset: number;
+    category?: string | null;
+  }): Promise<CatalogEvent[]>;
   // Resolve an event within an org by its slug (the SEO URL /e/:orgSlug/:eventSlug).
   getEventBySlug(organizationId: string, slug: string): Promise<CatalogEvent | null>;
   // Batched ticket types for several events at once (avoids N+1 on the listing page).
   getTicketTypesForEvents(eventIds: string[]): Promise<CatalogTicketType[]>;
+  // Batched venue lookup for the listing/event page (avoids N+1 on location).
+  getVenuesByIds(ids: string[]): Promise<CatalogVenue[]>;
   // Validate a promo code against the order and compute its reduction. Returns null if no code
   // was supplied; throws (4xx) if the code is unknown/inactive/expired/maxed/inapplicable.
   resolveDiscount(input: ResolveDiscountInput): Promise<ResolvedDiscount | null>;

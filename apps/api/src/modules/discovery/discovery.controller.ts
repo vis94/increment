@@ -7,12 +7,17 @@ import { DiscoveryService } from './discovery.service';
 export class DiscoveryController {
   constructor(private readonly discovery: DiscoveryService) {}
 
-  // Marketplace listing. ?limit (≤100, default 20) & ?offset for pagination.
+  // Marketplace listing. ?limit (≤100, default 20) & ?offset for pagination; ?category facet.
   @Get('events')
-  list(@Query('limit') limit?: string, @Query('offset') offset?: string) {
+  list(
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Query('category') category?: string,
+  ) {
     return this.discovery.listEvents({
       limit: limit !== undefined ? Number(limit) : undefined,
       offset: offset !== undefined ? Number(offset) : undefined,
+      category: category || null,
     });
   }
 

@@ -4,6 +4,8 @@ import {
   text,
   integer,
   char,
+  doublePrecision,
+  jsonb,
   timestamp,
   boolean,
   uniqueIndex,
@@ -11,10 +13,43 @@ import {
   primaryKey,
   check,
 } from 'drizzle-orm/pg-core';
+
+// A free-form info/FAQ block on an event ("Parking", "Accessibility", "FAQ"). Display-only,
+// ordered, variable-length — stored as a JSONB array on the event (not a child table) since it
+// is never queried independently. Adding a field here is backward-compatible.
+export interface EventInfoSection {
+  heading: string;
+  body: string;
+}
 import { sql } from 'drizzle-orm';
 import { timestamps } from './_helpers';
-import { eventStatus, ticketTypeStatus, discountType, discountStatus } from './enums';
+import { eventStatus, ticketTypeStatus, ageRestriction, discountType, discountStatus } from './enums';
 import { organizations } from './identity';
+
+// A physical venue/location an event happens at. Org-scoped (INV-3) and reusable across an
+// organizer's events. NOT a tenancy/scoping layer (vision NS-4) — purely event-level data:
+// drives the event page's location block and discovery's location surfacing.
+export const venues = pgTable(
+  'venues',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id') // tenant (INV-3)
+      .notNull()
+      .references(() => organizations.id),
+    name: text('name').notNull(),
+    address1: text('address1'),
+    address2: text('address2'),
+    city: text('city'),
+    region: text('region'), // state / province
+    postalCode: text('postal_code'),
+    country: char('country', { length: 2 }).notNull().default('US'), // ISO-3166-1 alpha-2
+    latitude: doublePrecision('latitude'),
+    longitude: doublePrecision('longitude'),
+    timezone: text('timezone'), // IANA; convenience for auto-filling an event's timezone
+    ...timestamps,
+  },
+  (t) => [index('venues_org_idx').on(t.organizationId)],
+);
 
 // ─── Catalog context ────────────────────────────────────────────────────────
 // The organizer's authoring surface: events and their ticket types (tiered GA).
@@ -27,9 +62,20 @@ export const events = pgTable(
       .notNull()
       .references(() => organizations.id),
     title: text('title').notNull(),
+    subtitle: text('subtitle'), // short tagline shown under the title
     slug: text('slug').notNull(),
     description: text('description'),
+    imageUrl: text('image_url'), // cover/poster URL (http[s]); NULL ⇒ buyer UI shows a placeholder
+    refundPolicy: text('refund_policy'), // shown on the event page; may feed refund logic later
+    infoSections: jsonb('info_sections') // ordered FAQ/info blocks (display-only)
+      .$type<EventInfoSection[]>()
+      .notNull()
+      .default([]),
+    category: text('category'), // discovery facet (music/comedy/…); validated against a known set
+    ageRestriction: ageRestriction('age_restriction'), // NULL ⇒ unspecified
+    venueId: uuid('venue_id').references(() => venues.id), // NULL ⇒ no location set yet
     status: eventStatus('status').notNull().default('DRAFT'),
+    doorsAt: timestamp('doors_at', { withTimezone: true }), // gates open (may precede startsAt)
     startsAt: timestamp('starts_at', { withTimezone: true }),
     endsAt: timestamp('ends_at', { withTimezone: true }),
     timezone: text('timezone'),

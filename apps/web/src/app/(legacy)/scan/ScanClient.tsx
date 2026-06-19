@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
-import { getConfig, setConfig, allPending, getKeys, getRevocations, type ScannerConfig } from '../../lib/scanner/db';
-import { flushPending, handleScan, syncDown, type ScanOutcome } from '../../lib/scanner/scanner';
+import { getConfig, setConfig, allPending, getKeys, getRevocations, type ScannerConfig } from '@/lib/scanner/db';
+import { flushPending, handleScan, syncDown, type ScanOutcome } from '@/lib/scanner/scanner';
 
 interface Entry extends ScanOutcome {
   at: number;

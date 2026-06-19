@@ -6,8 +6,10 @@ import {
   CatalogService,
   type CreateEventDto,
   type CreateTicketTypeDto,
+  type CreateVenueDto,
   type UpdateEventDto,
   type UpdateTicketTypeDto,
+  type UpdateVenueDto,
 } from './catalog.service';
 
 // Organizer authoring surface. All routes are org-scoped: the `:orgId` path param is what the
@@ -78,5 +80,34 @@ export class CatalogController {
     @Body() body: UpdateTicketTypeDto,
   ) {
     return this.catalog.updateTicketType(orgId, eventId, ticketTypeId, body);
+  }
+}
+
+// Venue authoring — org-scoped, reused across the org's events. Managing venues is part of event
+// authoring, so it reuses the event permissions (view to list, create to mutate).
+@Controller('orgs/:orgId/venues')
+export class VenuesController {
+  constructor(private readonly catalog: CatalogService) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.EVENT_VIEW)
+  list(@Param('orgId') orgId: string) {
+    return this.catalog.listVenues(orgId);
+  }
+
+  @Post()
+  @RequirePermissions(PERMISSIONS.EVENT_CREATE)
+  create(@Param('orgId') orgId: string, @Body() body: CreateVenueDto) {
+    return this.catalog.createVenue(orgId, body);
+  }
+
+  @Patch(':venueId')
+  @RequirePermissions(PERMISSIONS.EVENT_CREATE)
+  update(
+    @Param('orgId') orgId: string,
+    @Param('venueId') venueId: string,
+    @Body() body: UpdateVenueDto,
+  ) {
+    return this.catalog.updateVenue(orgId, venueId, body);
   }
 }

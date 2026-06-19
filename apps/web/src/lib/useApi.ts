@@ -42,3 +42,32 @@ export function useApi() {
     [getToken],
   );
 }
+
+// Authenticated multipart upload (e.g. an event cover image). Same Clerk auth as useApi, but sends
+// FormData — the browser sets the multipart Content-Type/boundary, so we must NOT set it ourselves.
+export function useUpload() {
+  const { getToken } = useAuth();
+
+  return useCallback(
+    async function upload(path: string, file: File): Promise<{ url: string }> {
+      const token = await getToken();
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch(`/api${path}`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          (typeof data?.message === 'string' && data.message) ||
+          data?.code ||
+          `Upload failed (${res.status})`;
+        throw new Error(msg);
+      }
+      return data as { url: string };
+    },
+    [getToken],
+  );
+}

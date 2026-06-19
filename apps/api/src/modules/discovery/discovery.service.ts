@@ -1,7 +1,8 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
-import { CATALOG_PROVIDER, type CatalogProvider } from '../catalog/catalog-provider';
+import { CATALOG_PROVIDER, type CatalogProvider, type CatalogVenue } from '../catalog/catalog-provider';
+import type { EventInfoSection } from '../../db/schema/catalog';
 import {
   getPublicOrganizationBySlug,
   getPublicOrganizationsByIds,
@@ -13,16 +14,33 @@ type AnyDb = PgDatabase<any, any, any>;
 const MAX_PAGE = 100;
 const DEFAULT_PAGE = 20;
 
+export interface VenueRef {
+  id: string;
+  name: string;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  region: string | null;
+  postalCode: string | null;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+}
+
 export interface EventCard {
   id: string;
   title: string;
+  subtitle: string | null;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
+  category: string | null;
   startsAt: Date | null;
   endsAt: Date | null;
   timezone: string | null;
   currency: string;
   organization: { name: string; slug: string };
+  venue: VenueRef | null;
   priceFromCents: number | null; // cheapest active tier; null if none
 }
 
@@ -40,13 +58,21 @@ export interface EventPageTicketType {
 export interface EventPage {
   id: string;
   title: string;
+  subtitle: string | null;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
+  refundPolicy: string | null;
+  infoSections: EventInfoSection[];
+  category: string | null;
+  ageRestriction: string | null;
+  doorsAt: Date | null;
   startsAt: Date | null;
   endsAt: Date | null;
   timezone: string | null;
   currency: string;
   organization: { name: string; slug: string };
+  venue: VenueRef | null;
   ticketTypes: EventPageTicketType[];
 }
 
@@ -62,12 +88,16 @@ export class DiscoveryService {
     @Inject(CATALOG_PROVIDER) private readonly catalog: CatalogProvider,
   ) {}
 
-  // The marketplace listing — published events, soonest first, with org + "from" price.
-  async listEvents(params: { limit?: number; offset?: number }): Promise<EventCard[]> {
+  // The marketplace listing — published events, soonest first, with org + venue + "from" price.
+  async listEvents(params: {
+    limit?: number;
+    offset?: number;
+    category?: string | null;
+  }): Promise<EventCard[]> {
     const limit = clamp(params.limit ?? DEFAULT_PAGE, 1, MAX_PAGE);
     const offset = Math.max(0, params.offset ?? 0);
 
-    const events = await this.catalog.listPublishedEvents({ limit, offset });
+    const events = await this.catalog.listPublishedEvents({ limit, offset, category: params.category });
     if (events.length === 0) return [];
 
     const orgs = await getPublicOrganizationsByIds(
@@ -75,6 +105,12 @@ export class DiscoveryService {
       unique(events.map((e) => e.organizationId)),
     );
     const orgById = new Map(orgs.map((o) => [o.id, o]));
+
+    // Batched (no N+1): venues for any event that has one.
+    const venues = await this.catalog.getVenuesByIds(
+      unique(events.map((e) => e.venueId).filter((v): v is string => v !== null)),
+    );
+    const venueById = new Map(venues.map((v) => [v.id, v]));
 
     // Batched (no N+1): cheapest active tier per event.
     const types = await this.catalog.getTicketTypesForEvents(events.map((e) => e.id));
@@ -90,13 +126,17 @@ export class DiscoveryService {
       return {
         id: e.id,
         title: e.title,
+        subtitle: e.subtitle,
         slug: e.slug,
         description: e.description,
+        imageUrl: e.imageUrl,
+        category: e.category,
         startsAt: e.startsAt,
         endsAt: e.endsAt,
         timezone: e.timezone,
         currency: e.currency,
         organization: { name: org?.name ?? '', slug: org?.slug ?? '' },
+        venue: e.venueId ? toVenueRef(venueById.get(e.venueId)) : null,
         priceFromCents: priceFromByEvent.get(e.id) ?? null,
       };
     });
@@ -115,17 +155,26 @@ export class DiscoveryService {
       .filter((t) => t.status === 'ACTIVE')
       .sort((a, b) => a.sortOrder - b.sortOrder);
     const avail = await getAvailability(this.db, types.map((t) => t.id));
+    const venue = event.venueId ? (await this.catalog.getVenuesByIds([event.venueId]))[0] : undefined;
 
     return {
       id: event.id,
       title: event.title,
+      subtitle: event.subtitle,
       slug: event.slug,
       description: event.description,
+      imageUrl: event.imageUrl,
+      refundPolicy: event.refundPolicy,
+      infoSections: event.infoSections,
+      category: event.category,
+      ageRestriction: event.ageRestriction,
+      doorsAt: event.doorsAt,
       startsAt: event.startsAt,
       endsAt: event.endsAt,
       timezone: event.timezone,
       currency: event.currency,
       organization: { name: org.name, slug: org.slug },
+      venue: toVenueRef(venue),
       ticketTypes: types.map((t) => {
         const available = avail.get(t.id)?.available ?? 0;
         return {
@@ -141,6 +190,22 @@ export class DiscoveryService {
       }),
     };
   }
+}
+
+function toVenueRef(v: CatalogVenue | undefined): VenueRef | null {
+  if (!v) return null;
+  return {
+    id: v.id,
+    name: v.name,
+    address1: v.address1,
+    address2: v.address2,
+    city: v.city,
+    region: v.region,
+    postalCode: v.postalCode,
+    country: v.country,
+    latitude: v.latitude,
+    longitude: v.longitude,
+  };
 }
 
 function clamp(n: number, lo: number, hi: number): number {

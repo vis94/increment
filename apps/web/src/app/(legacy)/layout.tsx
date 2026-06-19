@@ -1,29 +1,33 @@
 import type { Metadata } from 'next';
 import { ClerkProvider } from '@clerk/nextjs';
 import { isClerkConfigured } from '@/lib/clerk';
+import { Toaster } from '@/components/ui/sonner';
+import { hanken, jetbrains } from '../fonts';
 import { SiteNav } from './SiteNav';
-import './globals.css';
+import '../globals.css';
 
+// LEGACY surface shell (organizer dashboard, admin, account, scan, invite, checkout, event
+// detail). Kept on the original plain-CSS chrome (SiteNav + .container) until each surface is
+// migrated to the new design system. This is a separate root layout from the (buyer) group
+// (§7.1 surface separation) — route groups don't change URLs.
 export const metadata: Metadata = {
-  title: 'Increment — find your next event',
+  title: 'Increment',
   description: 'Tickets to events across the country.',
 };
 
 function Shell({ children, clerkEnabled }: { children: React.ReactNode; clerkEnabled: boolean }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${hanken.variable} ${jetbrains.variable}`}>
       <body>
         <SiteNav clerkEnabled={clerkEnabled} />
         <main className="container">{children}</main>
+        <Toaster />
       </body>
     </html>
   );
 }
 
-// Buyer pages must work with NO auth configured (guest checkout, §4.2), so ClerkProvider only
-// wraps the app when Clerk is fully configured; otherwise the buyer flow is untouched and
-// /dashboard shows a setup notice instead of crashing.
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function LegacyLayout({ children }: { children: React.ReactNode }) {
   const clerkEnabled = isClerkConfigured();
   if (!clerkEnabled) return <Shell clerkEnabled={false}>{children}</Shell>;
   return (

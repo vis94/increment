@@ -34,3 +34,6 @@ coverage/
 .idea/
 .vscode/
 *.swp
+
+# Local dev object storage (LocalStorageProvider)
+.uploads/
