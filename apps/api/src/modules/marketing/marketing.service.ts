@@ -1,4 +1,5 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { desc, eq } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { marketingConsent, checkoutDemographics, funnelEvents } from '../../db/schema/marketing';
@@ -121,4 +122,38 @@ export class MarketingService implements MarketingProvider {
   private async insertFunnelEvent(row: typeof funnelEvents.$inferInsert): Promise<void> {
     await this.db.insert(funnelEvents).values(row);
   }
+}
+
+// Marketing's DSAR seam (Phase 6, ADR-012). The consent history is a user's PII, so it's part of a
+// data-subject export. Standalone (db-taking) so the support DSAR orchestrator can call it (HR-2).
+export interface DsarConsentRecord {
+  organizationId: string;
+  channel: string;
+  status: string;
+  source: string;
+  capturedAt: string | null;
+}
+
+export async function consentRecordsForUser(
+  db: PgDatabase<any, any, any>,
+  userId: string,
+): Promise<DsarConsentRecord[]> {
+  const rows = await db
+    .select({
+      organizationId: marketingConsent.organizationId,
+      channel: marketingConsent.channel,
+      status: marketingConsent.status,
+      source: marketingConsent.source,
+      capturedAt: marketingConsent.capturedAt,
+    })
+    .from(marketingConsent)
+    .where(eq(marketingConsent.userId, userId))
+    .orderBy(desc(marketingConsent.capturedAt));
+  return rows.map((r) => ({
+    organizationId: r.organizationId,
+    channel: r.channel,
+    status: r.status,
+    source: r.source,
+    capturedAt: r.capturedAt ? new Date(r.capturedAt).toISOString() : null,
+  }));
 }

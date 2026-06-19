@@ -247,6 +247,16 @@ export class StripeConnectProvider implements SettlementProvider {
     };
   }
 
+  // Total balance (available + pending) on the connected account, summed across currencies in
+  // minor units. Read on the connected account via the Stripe-Account header. Used as the
+  // money-safety guard before an admin resets the Connect account (Phase 6).
+  async getAccountBalanceCents(accountId: string): Promise<number> {
+    const bal = await this.stripe.balance.retrieve({ stripeAccount: accountId });
+    const sum = (rows: { amount: number }[] | undefined) =>
+      (rows ?? []).reduce((a, r) => a + r.amount, 0);
+    return sum(bal.available) + sum(bal.pending);
+  }
+
   // Refund (F10). reverse_transfer + refund_application_fee unwind the destination charge: the
   // organizer's transfer and the platform fee are clawed back proportionally to the refund amount.
   // Idempotency key = order id (+ amount) so a retry never issues a second refund. Our free-text

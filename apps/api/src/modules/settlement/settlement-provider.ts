@@ -154,6 +154,13 @@ export interface SettlementProvider {
   getAccountStatus(accountId: string): Promise<ConnectAccountStatus>;
 
   /**
+   * The connected account's total balance (available + pending), in minor units. Used as the
+   * money-safety guard before an admin resets/repoints an org's Connect account — we never orphan
+   * an account still holding funds (ADR-002, Phase 6). Network call (HR-4).
+   */
+  getAccountBalanceCents(accountId: string): Promise<number>;
+
+  /**
    * Refund (all or part of) a charge (F10). For destination charges this reverses the platform
    * application fee and the organizer transfer proportionally, so the money unwinds correctly.
    * Idempotent on the order id. Network call — invoke OUTSIDE any DB tx (HR-4).

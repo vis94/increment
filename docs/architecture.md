@@ -688,6 +688,25 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-18 — **Phase 6 slice 7 — DSAR + guarded Connect reset (branch `phase-6-dsar-connect`); Phase 6
+  backend COMPLETE.** The final two trust/compliance backend slices (ADR-012):
+  - **Guarded "reset Connect account"** — `POST /admin/orgs/:orgId/connect/reset` (`connect:reset`,
+    platform.admin). `ConnectService.resetConnectAccount` reads the connected account's balance via a
+    new `SettlementProvider.getAccountBalanceCents` (Stripe `balance.retrieve`, HR-1/HR-4) and **refuses
+    if any balance remains** (money-safety — never orphan funds); otherwise identity clears the binding
+    + capability flags (`resetConnectAccount` seam) so the org re-onboards fresh. Audit `connect.reset`.
+  - **GDPR/CCPA DSAR** — `GET /support/users/:userId/export` (`pii:export`, support+admin) assembles a
+    user's PII across contexts (identity profile, ordering orders, fulfillment tickets, marketing
+    consent) through each seam (HR-2). `POST /support/users/:userId/erase` (`pii:erase`, **platform.admin
+    only**) anonymizes in place — `anonymizeUser` scrubs identity PII + unlinks Clerk + sets
+    `anonymizedAt`/`deletedAt`; `anonymizeAttendeePiiForBuyer` scrubs ticket attendee PII (the signed
+    token stays, no PII, HR-8). Financial rows remain, de-identified. Both audit-logged (INV-9); the
+    erase audit copies no erased PII (target is the internal user id).
+  - Verified: API typecheck + nest build + 130 tests (`admin.test.ts` reset cases, `dsar.test.ts`) +
+    import-lint all green.
+  - **Phase 6 backend is complete.** Remaining Phase 6 is web-surface polish only (DSAR/reset-Connect
+    are reachable via the existing /admin + a CS tool); the platform is feature-complete for Phase 7
+    (hardening & launch).
 - 2026-06-18 — **Phase 6 slice 6 — admin console + team-management web UIs (branch `phase-6-admin-web`).**
   The `apps/web` frontends for the already-merged admin/support + invitation backends (web-only — no
   API change):

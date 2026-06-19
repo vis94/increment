@@ -12,6 +12,7 @@ import type { RequestWithPrincipal } from '../identity/auth.guard';
 import { RequirePermissions } from '../identity/require-permissions.decorator';
 import { PERMISSIONS } from '../identity/permissions';
 import { SupportService } from './support.service';
+import { DsarService } from './dsar.service';
 
 interface RefundDto {
   amountCents?: number;
@@ -27,7 +28,10 @@ interface ImpersonateDto {
 // (held by support.agent + platform.admin) — org members are 403'd. Cross-tenant by design.
 @Controller('support')
 export class SupportController {
-  constructor(private readonly support: SupportService) {}
+  constructor(
+    private readonly support: SupportService,
+    private readonly dsar: DsarService,
+  ) {}
 
   @Get('orders')
   @RequirePermissions(PERMISSIONS.SUPPORT_LOOKUP)
@@ -81,6 +85,20 @@ export class SupportController {
       actorUserId: req.principal!.userId,
       ip: clientIp(req),
     });
+  }
+
+  // GDPR/CCPA data-subject export — the user's PII across contexts.
+  @Get('users/:userId/export')
+  @RequirePermissions(PERMISSIONS.PII_EXPORT)
+  exportUser(@Param('userId') userId: string, @Req() req: RequestWithPrincipal) {
+    return this.dsar.exportUser({ userId, actorUserId: req.principal!.userId, ip: clientIp(req) });
+  }
+
+  // GDPR/CCPA right to erasure — anonymize in place (pii:erase, platform.admin only).
+  @Post('users/:userId/erase')
+  @RequirePermissions(PERMISSIONS.PII_ERASE)
+  eraseUser(@Param('userId') userId: string, @Req() req: RequestWithPrincipal) {
+    return this.dsar.eraseUser({ userId, actorUserId: req.principal!.userId, ip: clientIp(req) });
   }
 
   // Open a time-boxed impersonation grant. Returns a Bearer the agent uses to act as the target.

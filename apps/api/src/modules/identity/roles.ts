@@ -42,6 +42,7 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
       PERMISSIONS.SUPPORT_REFUND,
       PERMISSIONS.SUPPORT_REISSUE,
       PERMISSIONS.SUPPORT_IMPERSONATE,
+      PERMISSIONS.PII_EXPORT, // DSAR export; erasure (pii:erase) stays platform.admin-only
     ],
   },
   {

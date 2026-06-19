@@ -8,6 +8,8 @@ import { outbox } from '../../db/schema/outbox';
 import { ensureRolesSeeded } from './seed-roles';
 import { InvitationsService } from './invitations.service';
 import { AdminService } from '../admin/admin.service';
+import { ConnectService } from '../settlement/connect.service';
+import { FakeSettlementProvider } from '../settlement/fake-settlement.provider';
 import { buildPrincipal } from './authz.service';
 import { can } from './principal';
 import { ROLE } from './roles';
@@ -120,7 +122,7 @@ test('revoked and expired invites cannot be claimed', async () => {
 test('admin-initiated onboarding creates an ownerless org + an org.owner invite (ADR-012)', async () => {
   const { db } = await createTestDb();
   await ensureRolesSeeded(db);
-  const admin = new AdminService(db, new InvitationsService(db));
+  const admin = new AdminService(db, new InvitationsService(db), new ConnectService(db, new FakeSettlementProvider()));
   const [adminUser] = await db.insert(users).values({ email: 'admin@platform.test', status: 'REGISTERED' }).returning({ id: users.id });
 
   const { organization, invitation } = await admin.createOrgWithOwnerInvite({

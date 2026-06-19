@@ -14,6 +14,7 @@ import {
   type AdminOrganization,
 } from '../identity/org.service';
 import { InvitationsService, type CreatedInvitation } from '../identity/invitations.service';
+import { ConnectService } from '../settlement/connect.service';
 import { ROLE } from '../identity/roles';
 
 type AnyDb = PgDatabase<any, any, any>;
@@ -28,6 +29,7 @@ export class AdminService {
   constructor(
     @Inject(DB) private readonly db: AnyDb,
     private readonly invitations: InvitationsService,
+    private readonly connect: ConnectService,
   ) {}
 
   listOrganizations(opts: { query?: string } = {}): Promise<AdminOrganization[]> {
@@ -153,6 +155,27 @@ export class AdminService {
         },
         ip: input.ip,
       });
+    });
+    return this.getOrganization(input.orgId);
+  }
+
+  // Guarded reset of a stuck Connect account (Phase 6). Delegates the balance-guarded reset to
+  // settlement/identity (HR-1/HR-2), then audit-logs it. The org must re-onboard afterwards.
+  async resetConnect(input: {
+    orgId: string;
+    actorUserId: string;
+    ip: string | null;
+  }): Promise<AdminOrganization> {
+    const result = await this.connect.resetConnectAccount(input.orgId);
+    await recordAudit(this.db, {
+      action: 'connect.reset',
+      actorUserId: input.actorUserId,
+      actorType: 'ADMIN',
+      targetType: 'organization',
+      targetId: input.orgId,
+      organizationId: input.orgId,
+      metadata: { clearedAccountId: result.clearedAccountId },
+      ip: input.ip,
     });
     return this.getOrganization(input.orgId);
   }

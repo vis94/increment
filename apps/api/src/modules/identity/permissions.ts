@@ -23,6 +23,7 @@ export const PERMISSIONS = {
   ORG_CREATE: 'org:create', // admin-initiated org creation + owner invite (white-glove onboarding)
   ORG_SUSPEND: 'org:suspend', // suspend/unsuspend an org (halts its selling)
   ORG_FEE_OVERRIDE: 'org:fee_override', // admin override of an org's platform fee config
+  CONNECT_RESET: 'connect:reset', // admin reset/repoint of a stuck Connect account (balance-guarded)
   AUDIT_VIEW: 'audit:view', // read the append-only audit log (INV-9)
   // Customer-support surface (Phase 6, ADR-012). PLATFORM-scoped — held by support.agent (and
   // platform.admin). LOOKUP reads orders/buyers across tenants (PII); REFUND issues a refund on
@@ -32,6 +33,11 @@ export const PERMISSIONS = {
   SUPPORT_REFUND: 'support:refund',
   SUPPORT_REISSUE: 'support:reissue',
   SUPPORT_IMPERSONATE: 'support:impersonate',
+  // GDPR/CCPA data-subject requests (Phase 6, ADR-012). EXPORT assembles a user's PII across
+  // contexts; ERASE anonymizes in place (financial rows stay, de-identified). Erasure is the more
+  // destructive right — held by platform.admin only; export is available to support agents.
+  PII_EXPORT: 'pii:export',
+  PII_ERASE: 'pii:erase',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

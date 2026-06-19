@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '../../db/test-db';
 import { organizationMemberships, organizations, roles, users } from '../../db/schema/identity';
+import { auditLog } from '../../db/schema/audit';
 import { events, ticketTypes } from '../../db/schema/catalog';
 import { ticketInventory } from '../../db/schema/ordering';
 import { AdminService } from './admin.service';
 import { InvitationsService } from '../identity/invitations.service';
+import { ConnectService } from '../settlement/connect.service';
 import { OrderingService } from '../ordering/ordering.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { MarketingService } from '../marketing/marketing.service';
@@ -43,7 +45,8 @@ async function seedSellableOrg(db: Db) {
   return { orgId: org.id, buyerId: buyer.id, eventId: event.id, ttId: tt.id };
 }
 
-const adminSvc = (db: Db) => new AdminService(db, new InvitationsService(db));
+const adminSvc = (db: Db) =>
+  new AdminService(db, new InvitationsService(db), new ConnectService(db, new FakeSettlementProvider()));
 const catalogSvc = (db: Db) => new CatalogService(db);
 const orderingSvc = (db: Db) => {
   const catalog = new CatalogService(db);
@@ -144,6 +147,47 @@ test('admin actions on a missing org 404 and write no audit row', async () => {
     /not found/i,
   );
   assert.equal((await admin.listAudit({})).length, 0);
+});
+
+test('reset Connect clears the account binding when the balance is zero, and audits it', async () => {
+  const { db } = await createTestDb();
+  const ctx = await seedSellableOrg(db);
+  await db
+    .update(organizations)
+    .set({ stripeAccountId: 'acct_stuck', chargesEnabled: true, payoutsEnabled: true })
+    .where(eq(organizations.id, ctx.orgId));
+  const [agent] = await db.insert(users).values({ email: 'admin@p.test', status: 'REGISTERED' }).returning({ id: users.id });
+
+  const after = await adminSvc(db).resetConnect({ orgId: ctx.orgId, actorUserId: agent.id, ip: null });
+  assert.equal(after.chargesEnabled, false, 'capabilities cleared so the org re-onboards fresh');
+
+  const [org] = await db.select().from(organizations).where(eq(organizations.id, ctx.orgId));
+  assert.equal(org.stripeAccountId, null);
+
+  const audits = await db.select().from(auditLog).where(eq(auditLog.action, 'connect.reset'));
+  assert.equal(audits.length, 1);
+  assert.equal((audits[0].metadata as any).clearedAccountId, 'acct_stuck');
+});
+
+test('reset Connect refuses when the account still holds a balance (money-safety)', async () => {
+  const { db } = await createTestDb();
+  const ctx = await seedSellableOrg(db);
+  await db.update(organizations).set({ stripeAccountId: 'acct_funds' }).where(eq(organizations.id, ctx.orgId));
+  const [agent] = await db.insert(users).values({ email: 'admin@p.test', status: 'REGISTERED' }).returning({ id: users.id });
+
+  // A settlement provider whose connected account still holds money.
+  const provider = new FakeSettlementProvider();
+  (provider as any).getAccountBalanceCents = async () => 4200;
+  const admin = new AdminService(db, new InvitationsService(db), new ConnectService(db, provider));
+
+  await assert.rejects(
+    () => admin.resetConnect({ orgId: ctx.orgId, actorUserId: agent.id, ip: null }),
+    /balance/i,
+  );
+  // Nothing cleared, nothing audited.
+  const [org] = await db.select().from(organizations).where(eq(organizations.id, ctx.orgId));
+  assert.equal(org.stripeAccountId, 'acct_funds');
+  assert.equal((await db.select().from(auditLog).where(eq(auditLog.action, 'connect.reset'))).length, 0);
 });
 
 test('only platform.admin holds the org:* admin permissions (INV-6)', async () => {
