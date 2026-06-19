@@ -18,6 +18,7 @@ export interface EventCard {
   title: string;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
   startsAt: Date | null;
   endsAt: Date | null;
   timezone: string | null;
@@ -42,6 +43,7 @@ export interface EventPage {
   title: string;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
   startsAt: Date | null;
   endsAt: Date | null;
   timezone: string | null;
@@ -92,6 +94,7 @@ export class DiscoveryService {
         title: e.title,
         slug: e.slug,
         description: e.description,
+        imageUrl: e.imageUrl,
         startsAt: e.startsAt,
         endsAt: e.endsAt,
         timezone: e.timezone,
@@ -121,6 +124,7 @@ export class DiscoveryService {
       title: event.title,
       slug: event.slug,
       description: event.description,
+      imageUrl: event.imageUrl,
       startsAt: event.startsAt,
       endsAt: event.endsAt,
       timezone: event.timezone,

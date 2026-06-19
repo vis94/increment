@@ -30,6 +30,7 @@ export interface CreateEventDto {
   title: string;
   slug: string;
   description?: string | null;
+  imageUrl?: string | null; // cover/poster URL (http[s] only)
   currency?: string; // ISO-4217; defaults to USD
   startsAt?: string | null; // ISO timestamp
   endsAt?: string | null;
@@ -224,6 +225,7 @@ export class CatalogService implements CatalogProvider {
         title,
         slug,
         description: dto.description ?? null,
+        imageUrl: normalizeImageUrl(dto.imageUrl),
         currency,
         startsAt: parseTs(dto.startsAt, 'startsAt'),
         endsAt: parseTs(dto.endsAt, 'endsAt'),
@@ -242,6 +244,7 @@ export class CatalogService implements CatalogProvider {
     if (dto.title !== undefined) patch.title = req(dto.title, 'title');
     if (dto.slug !== undefined) patch.slug = normalizeSlug(req(dto.slug, 'slug'));
     if (dto.description !== undefined) patch.description = dto.description ?? null;
+    if (dto.imageUrl !== undefined) patch.imageUrl = normalizeImageUrl(dto.imageUrl);
     if (dto.currency !== undefined) patch.currency = normalizeCurrency(dto.currency);
     if (dto.startsAt !== undefined) patch.startsAt = parseTs(dto.startsAt, 'startsAt');
     if (dto.endsAt !== undefined) patch.endsAt = parseTs(dto.endsAt, 'endsAt');
@@ -497,6 +500,25 @@ function normalizeCurrency(currency: string | undefined): string {
   const c = (currency ?? 'USD').toUpperCase();
   if (!/^[A-Z]{3}$/.test(c)) throw new BadRequestException('currency must be a 3-letter ISO code');
   return c;
+}
+
+// Event cover/poster URL. NULL/empty ⇒ stored NULL (buyer UI shows a placeholder). Only http(s)
+// is accepted — the value is rendered into an <img src> on the public page, so reject other
+// schemes (javascript:, data:, …) to keep the buyer surface safe.
+function normalizeImageUrl(v: string | null | undefined): string | null {
+  if (v == null) return null;
+  const s = v.trim();
+  if (s === '') return null;
+  if (s.length > 2048) throw new BadRequestException('imageUrl is too long');
+  let parsed: URL;
+  try {
+    parsed = new URL(s);
+  } catch {
+    throw new BadRequestException('imageUrl must be a valid URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+    throw new BadRequestException('imageUrl must be an http(s) URL');
+  return s;
 }
 
 function parseTs(v: string | null | undefined, field: string): Date | null {

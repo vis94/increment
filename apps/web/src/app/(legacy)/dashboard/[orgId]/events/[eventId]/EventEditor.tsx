@@ -181,6 +181,7 @@ function EventDetailsForm({
 }) {
   const api = useApi();
   const [description, setDescription] = useState(event.description ?? '');
+  const [imageUrl, setImageUrl] = useState(event.imageUrl ?? '');
   const [startsAt, setStartsAt] = useState(event.startsAt ? event.startsAt.slice(0, 16) : '');
   const [timezone, setTimezone] = useState(event.timezone ?? 'America/New_York');
   const [busy, setBusy] = useState(false);
@@ -190,6 +191,7 @@ function EventDetailsForm({
     try {
       await api('PATCH', `/orgs/${orgId}/events/${event.id}`, {
         description: description || null,
+        imageUrl: imageUrl.trim() || null,
         startsAt: startsAt ? new Date(startsAt).toISOString() : null,
         timezone: timezone || null,
       });
@@ -206,6 +208,22 @@ function EventDetailsForm({
       <h3 style={{ marginTop: 0 }}>Details</h3>
       <label htmlFor="desc">Description</label>
       <textarea id="desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+      <label htmlFor="img">Cover image URL</label>
+      <input
+        id="img"
+        type="url"
+        value={imageUrl}
+        onChange={(e) => setImageUrl(e.target.value)}
+        placeholder="https://…/poster.jpg"
+      />
+      {imageUrl.trim() !== '' && (
+        // eslint-disable-next-line @next/next/no-img-element -- organizer-supplied arbitrary URL
+        <img
+          src={imageUrl}
+          alt="Cover preview"
+          style={{ marginTop: 8, maxHeight: 120, borderRadius: 8, objectFit: 'cover' }}
+        />
+      )}
       <div className="row">
         <div>
           <label htmlFor="starts">Starts at</label>

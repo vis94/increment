@@ -213,10 +213,19 @@ function FeaturedCard({ event }: { event: EventCard }) {
       href={`/e/${event.organization.slug}/${event.slug}`}
       className="flex flex-col overflow-hidden rounded-[20px] border border-border bg-secondary no-underline sm:flex-row"
     >
-      <div className="relative flex min-h-[240px] flex-1 items-center justify-center poster-hatch sm:min-h-[340px] sm:flex-[1.25]">
-        <span className="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">
-          festival hero image
-        </span>
+      <div className="relative flex min-h-[240px] flex-1 items-center justify-center overflow-hidden poster-hatch sm:min-h-[340px] sm:flex-[1.25]">
+        {event.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- organizer-supplied arbitrary URL
+          <img
+            src={event.imageUrl}
+            alt={event.title}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <span className="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">
+            festival hero image
+          </span>
+        )}
         <span className="absolute left-[22px] top-[22px] rounded-[7px] bg-accent px-3 py-[7px] font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-accent-foreground">
           Featured
         </span>
@@ -251,11 +260,20 @@ function EventGridCard({ event }: { event: EventCard }) {
       className="group flex flex-col no-underline"
     >
       <div className="relative aspect-square overflow-hidden rounded-[14px]">
-        <div className="absolute inset-0 flex items-center justify-center poster-hatch transition-transform duration-500 ease-out group-hover:scale-[1.03]">
-          <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
-            event poster
-          </span>
-        </div>
+        {event.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- organizer-supplied arbitrary URL
+          <img
+            src={event.imageUrl}
+            alt={event.title}
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center poster-hatch transition-transform duration-500 ease-out group-hover:scale-[1.03]">
+            <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
+              event poster
+            </span>
+          </div>
+        )}
       </div>
       <div className="pt-4 transition-transform duration-200 group-hover:-translate-y-0.5">
         <div className="mb-[7px] font-mono text-xs font-medium uppercase tracking-[0.06em] text-muted-foreground">

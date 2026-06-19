@@ -24,10 +24,16 @@ const events = [
   { id: '9', title: 'Sunset Rooftop Social', slug: 'rooftop-social', description: 'Golden-hour rooftop party with city views.', startsAt: iso('2026-07-06T16:00:00-07:00'), endsAt: null, timezone: 'America/Los_Angeles', currency: 'USD', organization: { name: 'El Techo', slug: 'eltecho' }, priceFromCents: 0 },
 ];
 
+// Give most events a real cover image (seeded placeholders); leave one NULL to exercise the
+// buyer-UI poster fallback.
+for (const e of events) {
+  e.imageUrl = e.slug === 'vinyl-night' ? null : `https://picsum.photos/seed/${e.slug}/800/800`;
+}
+
 // EventPage shape (single event detail) — see apps/web/src/lib/types.ts
 function eventDetail(ev) {
   return {
-    id: ev.id, title: ev.title, slug: ev.slug, description: ev.description,
+    id: ev.id, title: ev.title, slug: ev.slug, description: ev.description, imageUrl: ev.imageUrl,
     startsAt: ev.startsAt, endsAt: ev.endsAt, timezone: ev.timezone, currency: ev.currency,
     organization: ev.organization,
     ticketTypes: [

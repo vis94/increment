@@ -29,6 +29,7 @@ export const events = pgTable(
     title: text('title').notNull(),
     slug: text('slug').notNull(),
     description: text('description'),
+    imageUrl: text('image_url'), // cover/poster URL (http[s]); NULL ⇒ buyer UI shows a placeholder
     status: eventStatus('status').notNull().default('DRAFT'),
     startsAt: timestamp('starts_at', { withTimezone: true }),
     endsAt: timestamp('ends_at', { withTimezone: true }),

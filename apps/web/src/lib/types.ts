@@ -7,6 +7,7 @@ export interface EventCard {
   title: string;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
   startsAt: string | null;
   endsAt: string | null;
   timezone: string | null;
@@ -31,6 +32,7 @@ export interface EventPage {
   title: string;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
   startsAt: string | null;
   endsAt: string | null;
   timezone: string | null;
@@ -136,6 +138,7 @@ export interface OrganizerEvent {
   title: string;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
   status: EventStatus;
   startsAt: string | null;
   endsAt: string | null;

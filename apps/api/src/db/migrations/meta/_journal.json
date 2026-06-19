@@ -64,6 +64,13 @@
       "when": 1781817800301,
       "tag": "0008_secret_black_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1781844524712,
+      "tag": "0009_redundant_ben_urich",
+      "breakpoints": true
     }
   ]
 }
