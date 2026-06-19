@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { StorageModule } from './shared/storage/storage.module';
 import { DbModule } from './db/db.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
@@ -22,6 +23,7 @@ import { PermissionsGuard } from './modules/identity/permissions.guard';
 // org scope (INV-3).
 @Module({
   imports: [
+    StorageModule,
     DbModule,
     HealthModule,
     IdentityModule,

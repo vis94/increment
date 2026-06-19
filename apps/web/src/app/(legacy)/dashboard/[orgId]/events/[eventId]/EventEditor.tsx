@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useApi } from '@/lib/useApi';
+import { useApi, useUpload } from '@/lib/useApi';
 import { formatCents } from '@/lib/money';
 import {
   AGE_RESTRICTION_LABELS,
@@ -188,9 +188,26 @@ function EventDetailsForm({
   onError: (m: string) => void;
 }) {
   const api = useApi();
+  const upload = useUpload();
+  const [uploading, setUploading] = useState(false);
   const [subtitle, setSubtitle] = useState(event.subtitle ?? '');
   const [description, setDescription] = useState(event.description ?? '');
   const [imageUrl, setImageUrl] = useState(event.imageUrl ?? '');
+
+  async function onPickImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const { url } = await upload(`/orgs/${orgId}/uploads/event-image`, file);
+      setImageUrl(url);
+    } catch (err) {
+      onError((err as Error).message);
+    } finally {
+      setUploading(false);
+      e.target.value = ''; // allow re-picking the same file
+    }
+  }
   const [category, setCategory] = useState(event.category ?? '');
   const [ageRestriction, setAgeRestriction] = useState<AgeRestriction | ''>(event.ageRestriction ?? '');
   const [venueId, setVenueId] = useState(event.venueId ?? '');
@@ -241,13 +258,25 @@ function EventDetailsForm({
       />
       <label htmlFor="desc">Description</label>
       <textarea id="desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
-      <label htmlFor="img">Cover image URL</label>
+      <label htmlFor="imgfile">Cover image</label>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <input
+          id="imgfile"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          disabled={uploading}
+          onChange={onPickImage}
+          style={{ width: 'auto' }}
+        />
+        {uploading && <span className="muted">Uploading…</span>}
+      </div>
       <input
         id="img"
         type="url"
         value={imageUrl}
         onChange={(e) => setImageUrl(e.target.value)}
-        placeholder="https://…/poster.jpg"
+        placeholder="…or paste an image URL"
+        style={{ marginTop: 6 }}
       />
       {imageUrl.trim() !== '' && (
         // eslint-disable-next-line @next/next/no-img-element -- organizer-supplied arbitrary URL
