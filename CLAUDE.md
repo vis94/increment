@@ -200,8 +200,9 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   after migrations (new permissions were 403-stranded on first deploy), and the **worker** carries
   `STRIPE_SECRET_KEY`. **Deferred:** a guarded "reset Connect account" path (Phase 6 admin). See the
   [partner feature backlog](memory/partner-feature-backlog.md).
-- **Phase 6 — Admin, support & trust tooling** — ⏳ **IN PROGRESS.** Slices 1–3 (admin/support/trust
-  **backend**) **merged to `main`** (merge `43217a5`); slice 4 (attendee web) on `phase-6-attendee-web`.
+- **Phase 6 — Admin, support & trust tooling** — ✅ **BACKEND COMPLETE** (7 slices; slices 1–6 merged to
+  `main`, slice 7 = DSAR + Connect-reset on `phase-6-dsar-connect`). All admin/support/trust surfaces +
+  the registered-attendee experience are built and green.
   Platform-admin console (suspend/ban, fee overrides, fraud queue), **admin-initiated organizer
   onboarding** (invite + claim; owner still self-completes KYC), CS dashboard (lookup/refund/reissue/
   transfer), **append-only audit log** (INV-9, ADR-012), buyer self-service / my-tickets, GDPR/CCPA DSAR,
@@ -239,8 +240,15 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     `/admin` platform-admin console (org lookup/suspend/fee/audit-log, client-gated on isPlatformAdmin)
     + organizer `TeamPanel` on `/dashboard/:orgId` (invite/list/revoke). Web-only; `useApi` gained
     `DELETE`. web tsc + next build green.
-  - **Remaining Phase 6 slices:** GDPR/CCPA DSAR; guarded "reset Connect account". (`IMPERSONATION_SECRET`
-    env must be set in the platform secret store before CS impersonation is used in prod.)
+  - **Slice 7 — DSAR + guarded Connect reset ✅ DONE (not yet merged, branch `phase-6-dsar-connect`):**
+    `POST /admin/orgs/:id/connect/reset` (`connect:reset`, balance-guarded via new
+    `SettlementProvider.getAccountBalanceCents`; clears the binding so the org re-onboards) +
+    GDPR/CCPA `GET /support/users/:id/export` (`pii:export`) / `POST /support/users/:id/erase`
+    (`pii:erase`, platform.admin only — `anonymizeUser` + ticket attendee scrub, financial rows kept).
+    All audit-logged (INV-9). API 130 tests + build + lint green.
+  - **Phase 6 is functionally complete.** Optional later polish: web forms for DSAR/Connect-reset (the
+    APIs exist; admin can call them). (`IMPERSONATION_SECRET` must be set in the platform secret store
+    before CS impersonation is used in prod.) **Next: Phase 7 — hardening & launch gates.**
 - **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
   security review. See the plan for exit criteria and the pre-launch checklist.
 

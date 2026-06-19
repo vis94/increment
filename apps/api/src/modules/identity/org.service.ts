@@ -183,6 +183,23 @@ export async function setConnectAccountId(db: AnyDb, orgId: string, accountId: s
     .where(and(eq(organizations.id, orgId), isNull(organizations.stripeAccountId)));
 }
 
+// Admin reset of a stuck Connect account (Phase 6). Clears the account binding + capability flags
+// so the org can re-onboard fresh (setConnectAccountId is otherwise set-once). The caller
+// (ConnectService) must first confirm the account holds no balance — we never orphan funds.
+export async function resetConnectAccount(db: AnyDb, orgId: string): Promise<boolean> {
+  const updated = await db
+    .update(organizations)
+    .set({
+      stripeAccountId: null,
+      chargesEnabled: false,
+      payoutsEnabled: false,
+      connectDetailsSubmitted: false,
+    })
+    .where(eq(organizations.id, orgId))
+    .returning({ id: organizations.id });
+  return updated.length > 0;
+}
+
 // Resolve the org that owns a Stripe connected account (payout.* events arrive keyed by the
 // connected account id, not our org id). Settlement reads this through the seam (HR-2).
 export async function getOrgIdByStripeAccount(db: AnyDb, accountId: string): Promise<string | null> {
@@ -249,6 +266,27 @@ export async function getUserById(db: AnyDb, id: string): Promise<SupportUser | 
 export async function findUserByEmail(db: AnyDb, rawEmail: string): Promise<SupportUser | null> {
   const [u] = await db.select().from(users).where(eq(users.email, normalizeEmail(rawEmail))).limit(1);
   return u ? toSupportUser(u) : null;
+}
+
+// GDPR/CCPA erasure (Phase 6, ADR-012). A user with orders can't be hard-deleted (FK + financial
+// record-keeping), so we anonymize in place: scrub PII columns, unlink the external identity, and
+// mark anonymizedAt/deletedAt. Orders/tickets remain for the books, de-identified by this user id.
+// Email is set to a unique tombstone so the unique index holds and no real address lingers.
+export async function anonymizeUser(db: AnyDb, userId: string): Promise<boolean> {
+  const updated = await db
+    .update(users)
+    .set({
+      email: `anonymized+${userId}@deleted.invalid`,
+      name: null,
+      phone: null,
+      externalAuthId: null,
+      marketingConsent: false,
+      anonymizedAt: new Date(),
+      deletedAt: new Date(),
+    })
+    .where(eq(users.id, userId))
+    .returning({ id: users.id });
+  return updated.length > 0;
 }
 
 // ── Attendee profile / preference center (Phase 6, §4.2) ─────────────────────────────────────

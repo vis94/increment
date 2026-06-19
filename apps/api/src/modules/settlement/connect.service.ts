@@ -2,9 +2,11 @@ import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { processedWebhookEvents } from '../../db/schema/settlement';
+import { ConflictError } from '../../shared/errors';
 import {
   applyConnectStatus,
   getConnectStatus,
+  resetConnectAccount,
   setConnectAccountId,
 } from '../identity/org.service';
 import {
@@ -57,6 +59,26 @@ export class ConnectService {
       returnUrl: urls.returnUrl,
       refreshUrl: urls.refreshUrl,
     });
+  }
+
+  // Admin reset of a stuck/wrong Connect account (Phase 6). Money-safety: refuse if the account
+  // still holds a balance (available or pending) so funds are never orphaned. Stripe read happens
+  // OUTSIDE any tx (HR-4); then identity clears the binding so the org can re-onboard fresh.
+  async resetConnectAccount(orgId: string): Promise<{ reset: true; clearedAccountId: string }> {
+    const status = await getConnectStatus(this.db, orgId);
+    if (!status) throw new NotFoundException('organization not found');
+    if (!status.stripeAccountId) throw new ConflictError('org has no Connect account to reset');
+
+    const balanceCents = await this.settlement.getAccountBalanceCents(status.stripeAccountId);
+    if (balanceCents !== 0) {
+      throw new ConflictError(
+        `Connect account still holds a balance (${balanceCents} minor units) — cannot reset until it is zero`,
+      );
+    }
+
+    await resetConnectAccount(this.db, orgId);
+    this.log.log(`reset Connect account ${status.stripeAccountId} for org ${orgId}`);
+    return { reset: true, clearedAccountId: status.stripeAccountId };
   }
 
   // Read current status, refreshing from Stripe when an account exists (belt-and-suspenders for

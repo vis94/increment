@@ -106,6 +106,16 @@ export class AdminController {
     });
   }
 
+  @Post('orgs/:orgId/connect/reset')
+  @RequirePermissions(PERMISSIONS.CONNECT_RESET)
+  resetConnect(@Param('orgId') orgId: string, @Req() req: RequestWithPrincipal) {
+    return this.admin.resetConnect({
+      orgId,
+      actorUserId: req.principal!.userId,
+      ip: clientIp(req),
+    });
+  }
+
   @Get('audit')
   @RequirePermissions(PERMISSIONS.AUDIT_VIEW)
   audit(

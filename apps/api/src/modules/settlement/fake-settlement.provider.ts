@@ -162,6 +162,12 @@ export class FakeSettlementProvider implements SettlementProvider {
     return { chargesEnabled: true, payoutsEnabled: true, detailsSubmitted: true };
   }
 
+  // Dev/tests: a freshly-faked account holds no balance, so an admin reset is unblocked. A test
+  // that needs a non-zero balance overrides this.
+  async getAccountBalanceCents(_accountId: string): Promise<number> {
+    return 0;
+  }
+
   async issueRefund(input: IssueRefundInput): Promise<RefundResult> {
     // Deterministic + immediately succeeded, so the refund saga runs end-to-end in tests.
     return { refundId: `re_fake_${input.orderId}_${input.amountCents}`, status: 'SUCCEEDED', amountCents: input.amountCents };
