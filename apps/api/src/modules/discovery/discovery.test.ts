@@ -99,6 +99,61 @@ test('hidden ticket types are not exposed on the public page', async () => {
   assert.deepEqual(page.ticketTypes.map((t) => t.name), ['GA'], 'hidden VIP tier is omitted');
 });
 
+test('listing surfaces venue + category and the category facet filters', async () => {
+  const { db } = await createTestDb();
+  const catalog = new CatalogService(db);
+  const discovery = new DiscoveryService(db, catalog);
+  const orgId = await makeOrg(db, 'Acme', 'acme');
+  const venue = await catalog.createVenue(orgId, { name: 'The Fillmore', city: 'San Francisco', region: 'CA' });
+
+  const music = await catalog.createEvent(orgId, {
+    title: 'Neon Dusk', slug: 'neon-dusk', category: 'music', venueId: venue.id,
+    startsAt: '2026-06-21T21:00:00Z', timezone: 'America/Los_Angeles',
+  });
+  await catalog.createTicketType(orgId, music.id, { name: 'GA', priceCents: 4500, quantityTotal: 50 });
+  await catalog.publishEvent(orgId, music.id);
+
+  const comedy = await catalog.createEvent(orgId, {
+    title: 'Laughs', slug: 'laughs', category: 'comedy',
+    startsAt: '2026-06-22T20:00:00Z', timezone: 'America/Los_Angeles',
+  });
+  await catalog.createTicketType(orgId, comedy.id, { name: 'GA', priceCents: 2800, quantityTotal: 50 });
+  await catalog.publishEvent(orgId, comedy.id);
+
+  const all = await discovery.listEvents({});
+  assert.equal(all.length, 2);
+  const musicCard = all.find((c) => c.slug === 'neon-dusk')!;
+  assert.equal(musicCard.category, 'music');
+  assert.equal(musicCard.venue?.name, 'The Fillmore');
+  assert.equal(musicCard.venue?.city, 'San Francisco');
+  assert.equal(all.find((c) => c.slug === 'laughs')!.venue, null, 'no venue ⇒ null');
+
+  const onlyMusic = await discovery.listEvents({ category: 'music' });
+  assert.deepEqual(onlyMusic.map((c) => c.slug), ['neon-dusk'], 'category facet narrows the listing');
+});
+
+test('event page includes venue + subtitle + ageRestriction + doorsAt', async () => {
+  const { db } = await createTestDb();
+  const catalog = new CatalogService(db);
+  const discovery = new DiscoveryService(db, catalog);
+  const orgId = await makeOrg(db, 'Acme', 'acme');
+  const venue = await catalog.createVenue(orgId, { name: 'EBC at Night', city: 'Las Vegas', region: 'NV' });
+  const ev = await catalog.createEvent(orgId, {
+    title: 'Two Friends', slug: 'two-friends', subtitle: 'late night', ageRestriction: 'AGES_21_PLUS',
+    venueId: venue.id, doorsAt: '2026-08-30T21:30:00Z', startsAt: '2026-08-30T22:30:00Z',
+    timezone: 'America/Los_Angeles',
+  });
+  await catalog.createTicketType(orgId, ev.id, { name: 'GA', priceCents: 6000, quantityTotal: 100 });
+  await catalog.publishEvent(orgId, ev.id);
+
+  const page = await discovery.getEventPage('acme', 'two-friends');
+  assert.equal(page.subtitle, 'late night');
+  assert.equal(page.ageRestriction, 'AGES_21_PLUS');
+  assert.ok(page.doorsAt instanceof Date);
+  assert.equal(page.venue?.name, 'EBC at Night');
+  assert.equal(page.venue?.region, 'NV');
+});
+
 test('pagination caps the page size and offsets', async () => {
   const { db } = await createTestDb();
   const catalog = new CatalogService(db);

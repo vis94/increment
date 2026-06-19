@@ -2,17 +2,35 @@
 // promoting these to packages/contracts (shared DTOs) is the planned follow-up once the
 // surface settles.
 
+export interface Venue {
+  id: string;
+  name: string;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  region: string | null;
+  postalCode: string | null;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export type AgeRestriction = 'ALL_AGES' | 'AGES_16_PLUS' | 'AGES_18_PLUS' | 'AGES_21_PLUS';
+
 export interface EventCard {
   id: string;
   title: string;
+  subtitle: string | null;
   slug: string;
   description: string | null;
   imageUrl: string | null;
+  category: string | null;
   startsAt: string | null;
   endsAt: string | null;
   timezone: string | null;
   currency: string;
   organization: { name: string; slug: string };
+  venue: Venue | null;
   priceFromCents: number | null;
 }
 
@@ -30,14 +48,19 @@ export interface EventPageTicketType {
 export interface EventPage {
   id: string;
   title: string;
+  subtitle: string | null;
   slug: string;
   description: string | null;
   imageUrl: string | null;
+  category: string | null;
+  ageRestriction: AgeRestriction | null;
+  doorsAt: string | null;
   startsAt: string | null;
   endsAt: string | null;
   timezone: string | null;
   currency: string;
   organization: { name: string; slug: string };
+  venue: Venue | null;
   ticketTypes: EventPageTicketType[];
 }
 
@@ -136,15 +159,39 @@ export interface OrganizerEvent {
   id: string;
   organizationId: string;
   title: string;
+  subtitle: string | null;
   slug: string;
   description: string | null;
   imageUrl: string | null;
+  category: string | null;
+  ageRestriction: AgeRestriction | null;
+  venueId: string | null;
   status: EventStatus;
+  doorsAt: string | null;
   startsAt: string | null;
   endsAt: string | null;
   timezone: string | null;
   currency: string;
 }
+
+export const EVENT_CATEGORIES = [
+  'music',
+  'comedy',
+  'sports',
+  'theater',
+  'nightlife',
+  'arts',
+  'food',
+  'festival',
+  'other',
+] as const;
+
+export const AGE_RESTRICTION_LABELS: Record<AgeRestriction, string> = {
+  ALL_AGES: 'All ages',
+  AGES_16_PLUS: '16+',
+  AGES_18_PLUS: '18+',
+  AGES_21_PLUS: '21+',
+};
 
 export interface OrganizerTicketType {
   id: string;

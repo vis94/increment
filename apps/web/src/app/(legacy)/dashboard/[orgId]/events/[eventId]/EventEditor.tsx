@@ -4,7 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useApi } from '@/lib/useApi';
 import { formatCents } from '@/lib/money';
-import type { EventDetail, OrganizerEvent } from '@/lib/types';
+import {
+  AGE_RESTRICTION_LABELS,
+  EVENT_CATEGORIES,
+  type AgeRestriction,
+  type EventDetail,
+  type OrganizerEvent,
+  type Venue,
+} from '@/lib/types';
 import { EventSales } from './EventSales';
 
 export function EventEditor({ orgId, eventId }: { orgId: string; eventId: string }) {
@@ -180,8 +187,13 @@ function EventDetailsForm({
   onError: (m: string) => void;
 }) {
   const api = useApi();
+  const [subtitle, setSubtitle] = useState(event.subtitle ?? '');
   const [description, setDescription] = useState(event.description ?? '');
   const [imageUrl, setImageUrl] = useState(event.imageUrl ?? '');
+  const [category, setCategory] = useState(event.category ?? '');
+  const [ageRestriction, setAgeRestriction] = useState<AgeRestriction | ''>(event.ageRestriction ?? '');
+  const [venueId, setVenueId] = useState(event.venueId ?? '');
+  const [doorsAt, setDoorsAt] = useState(event.doorsAt ? event.doorsAt.slice(0, 16) : '');
   const [startsAt, setStartsAt] = useState(event.startsAt ? event.startsAt.slice(0, 16) : '');
   const [timezone, setTimezone] = useState(event.timezone ?? 'America/New_York');
   const [busy, setBusy] = useState(false);
@@ -190,8 +202,13 @@ function EventDetailsForm({
     setBusy(true);
     try {
       await api('PATCH', `/orgs/${orgId}/events/${event.id}`, {
+        subtitle: subtitle.trim() || null,
         description: description || null,
         imageUrl: imageUrl.trim() || null,
+        category: category || null,
+        ageRestriction: ageRestriction || null,
+        venueId: venueId || null,
+        doorsAt: doorsAt ? new Date(doorsAt).toISOString() : null,
         startsAt: startsAt ? new Date(startsAt).toISOString() : null,
         timezone: timezone || null,
       });
@@ -206,6 +223,13 @@ function EventDetailsForm({
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Details</h3>
+      <label htmlFor="subtitle">Tagline</label>
+      <input
+        id="subtitle"
+        value={subtitle}
+        onChange={(e) => setSubtitle(e.target.value)}
+        placeholder="One night only · three stages"
+      />
       <label htmlFor="desc">Description</label>
       <textarea id="desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
       <label htmlFor="img">Cover image URL</label>
@@ -226,6 +250,41 @@ function EventDetailsForm({
       )}
       <div className="row">
         <div>
+          <label htmlFor="category">Category</label>
+          <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">— none —</option>
+            {EVENT_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c[0].toUpperCase() + c.slice(1)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="age">Age restriction</label>
+          <select
+            id="age"
+            value={ageRestriction}
+            onChange={(e) => setAgeRestriction(e.target.value as AgeRestriction | '')}
+          >
+            <option value="">— unspecified —</option>
+            {(Object.keys(AGE_RESTRICTION_LABELS) as AgeRestriction[]).map((a) => (
+              <option key={a} value={a}>
+                {AGE_RESTRICTION_LABELS[a]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <VenuePicker orgId={orgId} value={venueId} onChange={setVenueId} onError={onError} />
+
+      <div className="row">
+        <div>
+          <label htmlFor="doors">Doors open</label>
+          <input id="doors" type="datetime-local" value={doorsAt} onChange={(e) => setDoorsAt(e.target.value)} />
+        </div>
+        <div>
           <label htmlFor="starts">Starts at</label>
           <input id="starts" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
         </div>
@@ -239,6 +298,97 @@ function EventDetailsForm({
           {busy ? 'Saving…' : 'Save details'}
         </button>
       </div>
+    </div>
+  );
+}
+
+// Venue selector for the event. Lists the org's venues and lets the organizer add a new one
+// inline (reused across their events). Selecting a venue only stages it — "Save details" persists.
+function VenuePicker({
+  orgId,
+  value,
+  onChange,
+  onError,
+}: {
+  orgId: string;
+  value: string;
+  onChange: (id: string) => void;
+  onError: (m: string) => void;
+}) {
+  const api = useApi();
+  const [venues, setVenues] = useState<Venue[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [city, setCity] = useState('');
+  const [region, setRegion] = useState('');
+
+  const loadVenues = useCallback(() => {
+    api<Venue[]>('GET', `/orgs/${orgId}/venues`)
+      .then(setVenues)
+      .catch((e) => onError((e as Error).message));
+  }, [api, orgId, onError]);
+
+  useEffect(() => {
+    loadVenues();
+  }, [loadVenues]);
+
+  async function addVenue() {
+    try {
+      const v = await api<Venue>('POST', `/orgs/${orgId}/venues`, {
+        name,
+        city: city || null,
+        region: region || null,
+      });
+      setName('');
+      setCity('');
+      setRegion('');
+      setAdding(false);
+      loadVenues();
+      onChange(v.id);
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
+  return (
+    <div>
+      <label htmlFor="venue">Venue</label>
+      <select id="venue" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">— no venue —</option>
+        {venues.map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.name}
+            {v.city ? ` · ${v.city}${v.region ? `, ${v.region}` : ''}` : ''}
+          </option>
+        ))}
+      </select>
+      {adding ? (
+        <div className="row" style={{ marginTop: 8, alignItems: 'flex-end' }}>
+          <div>
+            <label htmlFor="vname">Name</label>
+            <input id="vname" value={name} onChange={(e) => setName(e.target.value)} placeholder="The Fillmore" />
+          </div>
+          <div>
+            <label htmlFor="vcity">City</label>
+            <input id="vcity" value={city} onChange={(e) => setCity(e.target.value)} placeholder="San Francisco" />
+          </div>
+          <div>
+            <label htmlFor="vregion">State</label>
+            <input id="vregion" value={region} onChange={(e) => setRegion(e.target.value)} placeholder="CA" />
+          </div>
+          <div>
+            <button className="btn secondary" disabled={!name} onClick={addVenue}>
+              Add
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="muted" style={{ marginTop: 6 }}>
+          <a onClick={() => setAdding(true)} style={{ cursor: 'pointer' }}>
+            + Add a venue
+          </a>
+        </p>
+      )}
     </div>
   );
 }

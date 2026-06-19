@@ -9,7 +9,7 @@ import {
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
-import { events, ticketTypes, discountCodes, discountCodeTicketTypes } from '../../db/schema/catalog';
+import { events, venues, ticketTypes, discountCodes, discountCodeTicketTypes } from '../../db/schema/catalog';
 import { ticketInventory, discountRedemptions } from '../../db/schema/ordering';
 import { getConnectStatus } from '../identity/org.service';
 import { recordAudit } from '../../shared/audit';
@@ -19,19 +19,57 @@ import type {
   CatalogEvent,
   CatalogProvider,
   CatalogTicketType,
+  CatalogVenue,
   ResolveDiscountInput,
   ResolvedDiscount,
   RecordRedemptionInput,
 } from './catalog-provider';
 
+// Known discovery categories (the Discover chips). Stored as the lowercase key on events.category;
+// extend by adding here (no migration — it's a free-text column validated against this set).
+export const EVENT_CATEGORIES = [
+  'music',
+  'comedy',
+  'sports',
+  'theater',
+  'nightlife',
+  'arts',
+  'food',
+  'festival',
+  'other',
+] as const;
+export type EventCategory = (typeof EVENT_CATEGORIES)[number];
+
+const AGE_RESTRICTIONS = ['ALL_AGES', 'AGES_16_PLUS', 'AGES_18_PLUS', 'AGES_21_PLUS'] as const;
+export type AgeRestriction = (typeof AGE_RESTRICTIONS)[number];
+
+export interface CreateVenueDto {
+  name: string;
+  address1?: string | null;
+  address2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postalCode?: string | null;
+  country?: string | null; // ISO-3166-1 alpha-2; defaults to US
+  latitude?: number | null;
+  longitude?: number | null;
+  timezone?: string | null;
+}
+export type UpdateVenueDto = Partial<CreateVenueDto>;
+
 type AnyDb = PgDatabase<any, any, any>;
 
 export interface CreateEventDto {
   title: string;
+  subtitle?: string | null; // short tagline
   slug: string;
   description?: string | null;
   imageUrl?: string | null; // cover/poster URL (http[s] only)
+  category?: string | null; // one of EVENT_CATEGORIES
+  ageRestriction?: string | null; // one of AGE_RESTRICTIONS
+  venueId?: string | null; // a venue owned by this org
   currency?: string; // ISO-4217; defaults to USD
+  doorsAt?: string | null; // ISO timestamp (gates open)
   startsAt?: string | null; // ISO timestamp
   endsAt?: string | null;
   timezone?: string | null; // IANA, e.g. 'America/New_York'
@@ -77,14 +115,26 @@ export class CatalogService implements CatalogProvider {
     return this.db.select().from(ticketTypes).where(eq(ticketTypes.eventId, eventId));
   }
 
-  async listPublishedEvents(opts: { limit: number; offset: number }): Promise<CatalogEvent[]> {
+  async listPublishedEvents(opts: {
+    limit: number;
+    offset: number;
+    category?: string | null;
+  }): Promise<CatalogEvent[]> {
+    const where = opts.category
+      ? and(eq(events.status, 'PUBLISHED'), eq(events.category, opts.category))
+      : eq(events.status, 'PUBLISHED');
     return this.db
       .select()
       .from(events)
-      .where(eq(events.status, 'PUBLISHED'))
+      .where(where)
       .orderBy(asc(events.startsAt))
       .limit(opts.limit)
       .offset(opts.offset);
+  }
+
+  async getVenuesByIds(ids: string[]): Promise<CatalogVenue[]> {
+    if (ids.length === 0) return [];
+    return this.db.select().from(venues).where(inArray(venues.id, ids));
   }
 
   async getEventBySlug(organizationId: string, slug: string): Promise<CatalogEvent | null> {
@@ -205,10 +255,60 @@ export class CatalogService implements CatalogProvider {
     return { event, ticketTypes: types };
   }
 
+  // ── Venues (org-scoped authoring; reused across an org's events) ─────────────
+  async listVenues(orgId: string): Promise<CatalogVenue[]> {
+    return this.db
+      .select()
+      .from(venues)
+      .where(eq(venues.organizationId, orgId))
+      .orderBy(asc(venues.name));
+  }
+
+  async createVenue(orgId: string, dto: CreateVenueDto): Promise<CatalogVenue> {
+    const [row] = await this.db
+      .insert(venues)
+      .values({ organizationId: orgId, name: req(dto.name, 'name'), ...venueValues(dto) })
+      .returning();
+    return row;
+  }
+
+  async updateVenue(orgId: string, venueId: string, dto: UpdateVenueDto): Promise<CatalogVenue> {
+    const existing = await this.db
+      .select({ id: venues.id })
+      .from(venues)
+      .where(and(eq(venues.organizationId, orgId), eq(venues.id, venueId)))
+      .limit(1);
+    if (!existing.length) throw new NotFoundException('venue not found');
+
+    const patch: Partial<VenueInsert> = venueValues(dto);
+    if (dto.name !== undefined) patch.name = req(dto.name, 'name');
+    if (Object.keys(patch).length === 0) throw new BadRequestException('no fields to update');
+
+    const [row] = await this.db
+      .update(venues)
+      .set(patch)
+      .where(and(eq(venues.organizationId, orgId), eq(venues.id, venueId)))
+      .returning();
+    return row;
+  }
+
+  // Validate an event's venueId belongs to the same org (INV-3). NULL/empty ⇒ no venue.
+  private async resolveVenueId(orgId: string, venueId: string | null | undefined): Promise<string | null> {
+    if (venueId == null || venueId === '') return null;
+    const [row] = await this.db
+      .select({ id: venues.id })
+      .from(venues)
+      .where(and(eq(venues.organizationId, orgId), eq(venues.id, venueId)))
+      .limit(1);
+    if (!row) throw new BadRequestException('venueId does not belong to this organization');
+    return row.id;
+  }
+
   async createEvent(orgId: string, dto: CreateEventDto): Promise<CatalogEvent> {
     const title = req(dto.title, 'title');
     const slug = normalizeSlug(req(dto.slug, 'slug'));
     const currency = normalizeCurrency(dto.currency);
+    const venueId = await this.resolveVenueId(orgId, dto.venueId);
 
     // Friendly pre-check; the (org, slug) unique index is the real guard against a race.
     const clash = await this.db
@@ -223,10 +323,15 @@ export class CatalogService implements CatalogProvider {
       .values({
         organizationId: orgId,
         title,
+        subtitle: emptyToNull(dto.subtitle),
         slug,
         description: dto.description ?? null,
         imageUrl: normalizeImageUrl(dto.imageUrl),
+        category: normalizeCategory(dto.category),
+        ageRestriction: normalizeAge(dto.ageRestriction),
+        venueId,
         currency,
+        doorsAt: parseTs(dto.doorsAt, 'doorsAt'),
         startsAt: parseTs(dto.startsAt, 'startsAt'),
         endsAt: parseTs(dto.endsAt, 'endsAt'),
         timezone: dto.timezone ?? null,
@@ -242,10 +347,15 @@ export class CatalogService implements CatalogProvider {
 
     const patch: Record<string, unknown> = {};
     if (dto.title !== undefined) patch.title = req(dto.title, 'title');
+    if (dto.subtitle !== undefined) patch.subtitle = emptyToNull(dto.subtitle);
     if (dto.slug !== undefined) patch.slug = normalizeSlug(req(dto.slug, 'slug'));
     if (dto.description !== undefined) patch.description = dto.description ?? null;
     if (dto.imageUrl !== undefined) patch.imageUrl = normalizeImageUrl(dto.imageUrl);
+    if (dto.category !== undefined) patch.category = normalizeCategory(dto.category);
+    if (dto.ageRestriction !== undefined) patch.ageRestriction = normalizeAge(dto.ageRestriction);
+    if (dto.venueId !== undefined) patch.venueId = await this.resolveVenueId(orgId, dto.venueId);
     if (dto.currency !== undefined) patch.currency = normalizeCurrency(dto.currency);
+    if (dto.doorsAt !== undefined) patch.doorsAt = parseTs(dto.doorsAt, 'doorsAt');
     if (dto.startsAt !== undefined) patch.startsAt = parseTs(dto.startsAt, 'startsAt');
     if (dto.endsAt !== undefined) patch.endsAt = parseTs(dto.endsAt, 'endsAt');
     if (dto.timezone !== undefined) patch.timezone = dto.timezone ?? null;
@@ -519,6 +629,59 @@ function normalizeImageUrl(v: string | null | undefined): string | null {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
     throw new BadRequestException('imageUrl must be an http(s) URL');
   return s;
+}
+
+function emptyToNull(v: string | null | undefined): string | null {
+  if (v == null) return null;
+  const s = v.trim();
+  return s === '' ? null : s;
+}
+
+function normalizeCategory(v: string | null | undefined): string | null {
+  if (v == null || v.trim() === '') return null;
+  const c = v.trim().toLowerCase();
+  if (!(EVENT_CATEGORIES as readonly string[]).includes(c))
+    throw new BadRequestException(`category must be one of: ${EVENT_CATEGORIES.join(', ')}`);
+  return c;
+}
+
+function normalizeAge(v: string | null | undefined): AgeRestriction | null {
+  if (v == null || v.trim() === '') return null;
+  const a = v.trim().toUpperCase();
+  if (!(AGE_RESTRICTIONS as readonly string[]).includes(a))
+    throw new BadRequestException(`ageRestriction must be one of: ${AGE_RESTRICTIONS.join(', ')}`);
+  return a as AgeRestriction;
+}
+
+function normalizeCountry(v: string | null | undefined): string {
+  const s = (v ?? '').trim().toUpperCase();
+  if (s === '') return 'US';
+  if (!/^[A-Z]{2}$/.test(s)) throw new BadRequestException('country must be a 2-letter ISO code');
+  return s;
+}
+
+function normalizeCoord(v: number | null | undefined, field: string, max: number): number | null {
+  if (v == null) return null;
+  if (typeof v !== 'number' || Number.isNaN(v) || v < -max || v > max)
+    throw new BadRequestException(`${field} is out of range`);
+  return v;
+}
+
+// Builds a venues column patch from a (partial) DTO — only keys present in the DTO are included,
+// so it serves both create and partial update. `name` is handled by the callers (it's required).
+type VenueInsert = typeof venues.$inferInsert;
+function venueValues(dto: Partial<CreateVenueDto>): Partial<VenueInsert> {
+  const v: Partial<VenueInsert> = {};
+  if (dto.address1 !== undefined) v.address1 = emptyToNull(dto.address1);
+  if (dto.address2 !== undefined) v.address2 = emptyToNull(dto.address2);
+  if (dto.city !== undefined) v.city = emptyToNull(dto.city);
+  if (dto.region !== undefined) v.region = emptyToNull(dto.region);
+  if (dto.postalCode !== undefined) v.postalCode = emptyToNull(dto.postalCode);
+  if (dto.country !== undefined) v.country = normalizeCountry(dto.country);
+  if (dto.latitude !== undefined) v.latitude = normalizeCoord(dto.latitude, 'latitude', 90);
+  if (dto.longitude !== undefined) v.longitude = normalizeCoord(dto.longitude, 'longitude', 180);
+  if (dto.timezone !== undefined) v.timezone = emptyToNull(dto.timezone);
+  return v;
 }
 
 function parseTs(v: string | null | undefined, field: string): Date | null {

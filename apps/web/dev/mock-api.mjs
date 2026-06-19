@@ -24,18 +24,38 @@ const events = [
   { id: '9', title: 'Sunset Rooftop Social', slug: 'rooftop-social', description: 'Golden-hour rooftop party with city views.', startsAt: iso('2026-07-06T16:00:00-07:00'), endsAt: null, timezone: 'America/Los_Angeles', currency: 'USD', organization: { name: 'El Techo', slug: 'eltecho' }, priceFromCents: 0 },
 ];
 
-// Give most events a real cover image (seeded placeholders); leave one NULL to exercise the
-// buyer-UI poster fallback.
+// Per-event venue + category + subtitle. Give most a real cover image (seeded placeholders);
+// leave one image NULL to exercise the buyer-UI poster fallback.
+const venue = (name, city, region) => ({
+  id: `${name}-v`, name, address1: null, address2: null, city, region,
+  postalCode: null, country: 'US', latitude: null, longitude: null,
+});
+const META = {
+  'sunwave-2026': { category: 'festival', subtitle: 'Three days · five stages', venue: venue('Golden Gate Park', 'San Francisco', 'CA') },
+  'neon-dusk': { category: 'music', venue: venue('The Fillmore', 'San Francisco', 'CA') },
+  'midnight-comedy': { category: 'comedy', venue: venue('Comedy Cellar', 'San Francisco', 'CA') },
+  'warriors-celtics': { category: 'sports', venue: venue('Chase Center', 'San Francisco', 'CA') },
+  'hamlet-reimagined': { category: 'theater', venue: venue('Curran Theatre', 'San Francisco', 'CA') },
+  'phoebe-echoes': { category: 'music', venue: venue('The Independent', 'San Francisco', 'CA') },
+  'late-night-jazz': { category: 'music', venue: venue('SFJAZZ Center', 'San Francisco', 'CA') },
+  'vinyl-night': { category: 'nightlife', venue: venue('Monarch', 'San Francisco', 'CA') },
+  'rooftop-social': { category: 'nightlife', venue: venue('El Techo', 'San Francisco', 'CA') },
+};
 for (const e of events) {
   e.imageUrl = e.slug === 'vinyl-night' ? null : `https://picsum.photos/seed/${e.slug}/800/800`;
+  const m = META[e.slug] ?? {};
+  e.category = m.category ?? null;
+  e.subtitle = m.subtitle ?? null;
+  e.venue = m.venue ?? null;
 }
 
 // EventPage shape (single event detail) — see apps/web/src/lib/types.ts
 function eventDetail(ev) {
   return {
-    id: ev.id, title: ev.title, slug: ev.slug, description: ev.description, imageUrl: ev.imageUrl,
-    startsAt: ev.startsAt, endsAt: ev.endsAt, timezone: ev.timezone, currency: ev.currency,
-    organization: ev.organization,
+    id: ev.id, title: ev.title, subtitle: ev.subtitle, slug: ev.slug, description: ev.description,
+    imageUrl: ev.imageUrl, category: ev.category, ageRestriction: ev.slug === 'vinyl-night' ? 'AGES_21_PLUS' : null,
+    doorsAt: null, startsAt: ev.startsAt, endsAt: ev.endsAt, timezone: ev.timezone, currency: ev.currency,
+    organization: ev.organization, venue: ev.venue,
     ticketTypes: [
       { id: `${ev.id}-ga`, name: 'General Admission', description: 'Standing room, all ages.', priceCents: ev.priceFromCents, currency: ev.currency, maxPerOrder: 8, available: 120, soldOut: false },
       { id: `${ev.id}-vip`, name: 'VIP', description: 'Front section + dedicated bar.', priceCents: ev.priceFromCents + 6000, currency: ev.currency, maxPerOrder: 4, available: 12, soldOut: false },

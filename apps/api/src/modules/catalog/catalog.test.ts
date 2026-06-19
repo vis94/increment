@@ -196,6 +196,72 @@ test('duplicate event slug within an org is rejected (per-org uniqueness)', asyn
   assert.ok(await svc.createEvent(other, { title: 'Theirs', slug: 'show' }));
 });
 
+test('venues: create/list/update are org-scoped (INV-3)', async () => {
+  const { db } = await createTestDb();
+  const svc = new CatalogService(db);
+  const orgId = await makeOrg(db, 'org-a');
+  const otherOrg = await makeOrg(db, 'org-b');
+
+  const v = await svc.createVenue(orgId, {
+    name: 'The Fillmore',
+    city: 'San Francisco',
+    region: 'CA',
+    country: 'us', // normalized to uppercase
+    latitude: 37.78,
+    longitude: -122.43,
+  });
+  assert.equal(v.country, 'US');
+  assert.equal(v.city, 'San Francisco');
+
+  assert.equal((await svc.listVenues(orgId)).length, 1);
+  assert.equal((await svc.listVenues(otherOrg)).length, 0, 'other org sees none');
+
+  const updated = await svc.updateVenue(orgId, v.id, { name: 'The Fillmore SF' });
+  assert.equal(updated.name, 'The Fillmore SF');
+
+  // Another org cannot update this venue.
+  await assert.rejects(() => svc.updateVenue(otherOrg, v.id, { name: 'Hijack' }), /not found/i);
+  // Bad coordinate / country are rejected.
+  await assert.rejects(() => svc.createVenue(orgId, { name: 'X', latitude: 200 }), /latitude/i);
+  await assert.rejects(() => svc.createVenue(orgId, { name: 'X', country: 'USA' }), /country/i);
+});
+
+test('event accepts Tier-1 fields (venue/category/age/doors/subtitle) and validates them', async () => {
+  const { db } = await createTestDb();
+  const svc = new CatalogService(db);
+  const orgId = await makeOrg(db);
+  const venue = await svc.createVenue(orgId, { name: 'The Fillmore', city: 'San Francisco', region: 'CA' });
+
+  const ev = await svc.createEvent(orgId, {
+    title: 'Neon Dusk',
+    slug: 'neon-dusk',
+    subtitle: 'one night only',
+    category: 'Music', // normalized to lowercase
+    ageRestriction: 'ages_18_plus', // normalized to upper enum
+    venueId: venue.id,
+    doorsAt: '2026-06-21T20:00:00Z',
+    startsAt: '2026-06-21T21:00:00Z',
+    timezone: 'America/Los_Angeles',
+  });
+  assert.equal(ev.subtitle, 'one night only');
+  assert.equal(ev.category, 'music');
+  assert.equal(ev.ageRestriction, 'AGES_18_PLUS');
+  assert.equal(ev.venueId, venue.id);
+  assert.ok(ev.doorsAt instanceof Date);
+
+  // Validation: unknown category / age rejected.
+  await assert.rejects(() => svc.createEvent(orgId, { title: 'B', slug: 'b1', category: 'bogus' }), /category/i);
+  await assert.rejects(() => svc.createEvent(orgId, { title: 'C', slug: 'c1', ageRestriction: 'AGES_99' }), /ageRestriction/i);
+
+  // A venue from another org cannot be attached (INV-3).
+  const other = await makeOrg(db, 'org-other');
+  await assert.rejects(() => svc.createEvent(other, { title: 'D', slug: 'd1', venueId: venue.id }), /venueId/i);
+
+  // Clearing the venue on update (null) is allowed.
+  const cleared = await svc.updateEvent(orgId, ev.id, { venueId: null });
+  assert.equal(cleared.venueId, null);
+});
+
 test('capacity cannot be lowered below tickets already sold/held (no-oversell)', async () => {
   const { db } = await createTestDb();
   const svc = new CatalogService(db);

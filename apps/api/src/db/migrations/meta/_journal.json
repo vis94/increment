@@ -71,6 +71,13 @@
       "when": 1781844524712,
       "tag": "0009_redundant_ben_urich",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1781846647162,
+      "tag": "0010_spotty_synch",
+      "breakpoints": true
     }
   ]
 }

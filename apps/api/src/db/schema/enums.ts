@@ -10,6 +10,13 @@ export const roleScope = pgEnum('role_scope', ['PLATFORM', 'ORG']);
 // Catalog
 export const eventStatus = pgEnum('event_status', ['DRAFT', 'PUBLISHED', 'CANCELLED', 'COMPLETED']);
 export const ticketTypeStatus = pgEnum('ticket_type_status', ['ACTIVE', 'HIDDEN']);
+// Door age policy shown on the event page (NULL ⇒ unspecified).
+export const ageRestriction = pgEnum('age_restriction', [
+  'ALL_AGES',
+  'AGES_16_PLUS',
+  'AGES_18_PLUS',
+  'AGES_21_PLUS',
+]);
 
 // Ordering (§7) — reservation lifecycle
 export const holdGroupStatus = pgEnum('hold_group_status', ['ACTIVE', 'CONVERTED', 'EXPIRED']);

@@ -232,7 +232,7 @@ function FeaturedCard({ event }: { event: EventCard }) {
       </div>
       <div className="flex flex-1 flex-col justify-center p-8 sm:p-11">
         <div className="mb-3.5 font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">
-          {shortDate(event.startsAt, event.timezone)} · {event.organization.name}
+          {shortDate(event.startsAt, event.timezone)} · {locationLabel(event)}
         </div>
         <h3 className="mb-3.5 text-3xl font-extrabold leading-none tracking-[-0.03em] sm:text-[42px]">
           {event.title}
@@ -283,7 +283,7 @@ function EventGridCard({ event }: { event: EventCard }) {
           {event.title}
         </div>
         <div className="mb-3.5 text-sm font-medium text-muted-foreground">
-          {event.organization.name}
+          {locationLabel(event)}
         </div>
         <div className="flex items-center justify-between border-t border-border pt-3.5">
           <PriceTag cents={event.priceFromCents} currency={event.currency} />
@@ -310,6 +310,12 @@ function PriceTag({ cents, currency }: { cents: number | null; currency: string 
 }
 
 /* ── Helpers ─────────────────────────────────────────────────────────────────── */
+
+// Card location line: venue (and city) when set, else the organizer name.
+function locationLabel(e: EventCard): string {
+  if (e.venue) return e.venue.city ? `${e.venue.name} · ${e.venue.city}` : e.venue.name;
+  return e.organization.name;
+}
 
 // Editorial short date in the event's timezone (never the viewer's): "Sat · Jun 21".
 function shortDate(iso: string | null, tz: string | null): string {
