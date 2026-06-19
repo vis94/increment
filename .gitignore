@@ -37,3 +37,7 @@ coverage/
 
 # Local dev object storage (LocalStorageProvider)
 .uploads/
+
+# GCS service-account key (never commit)
+increment-storage-key.json
+*-key.json
