@@ -9,6 +9,7 @@ import {
   EVENT_CATEGORIES,
   type AgeRestriction,
   type EventDetail,
+  type EventInfoSection,
   type OrganizerEvent,
   type Venue,
 } from '@/lib/types';
@@ -196,7 +197,13 @@ function EventDetailsForm({
   const [doorsAt, setDoorsAt] = useState(event.doorsAt ? event.doorsAt.slice(0, 16) : '');
   const [startsAt, setStartsAt] = useState(event.startsAt ? event.startsAt.slice(0, 16) : '');
   const [timezone, setTimezone] = useState(event.timezone ?? 'America/New_York');
+  const [refundPolicy, setRefundPolicy] = useState(event.refundPolicy ?? '');
+  const [infoSections, setInfoSections] = useState<EventInfoSection[]>(event.infoSections ?? []);
   const [busy, setBusy] = useState(false);
+
+  function setSection(i: number, patch: Partial<EventInfoSection>) {
+    setInfoSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
+  }
 
   async function save() {
     setBusy(true);
@@ -211,6 +218,8 @@ function EventDetailsForm({
         doorsAt: doorsAt ? new Date(doorsAt).toISOString() : null,
         startsAt: startsAt ? new Date(startsAt).toISOString() : null,
         timezone: timezone || null,
+        refundPolicy: refundPolicy.trim() || null,
+        infoSections,
       });
       onSaved();
     } catch (e) {
@@ -293,8 +302,49 @@ function EventDetailsForm({
           <input id="tz" value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="America/New_York" />
         </div>
       </div>
+
+      <label htmlFor="refund">Refund policy</label>
+      <textarea
+        id="refund"
+        rows={2}
+        value={refundPolicy}
+        onChange={(e) => setRefundPolicy(e.target.value)}
+        placeholder="e.g. All sales final. Refunds available up to 7 days before the event."
+      />
+
+      <label style={{ marginBottom: 4 }}>Info sections (FAQ, parking, accessibility…)</label>
+      {infoSections.map((s, i) => (
+        <div key={i} className="card" style={{ background: 'var(--bg)', padding: '0.75rem', marginBottom: 8 }}>
+          <input
+            value={s.heading}
+            onChange={(e) => setSection(i, { heading: e.target.value })}
+            placeholder="Heading (e.g. Parking)"
+          />
+          <textarea
+            rows={2}
+            style={{ marginTop: 6 }}
+            value={s.body}
+            onChange={(e) => setSection(i, { body: e.target.value })}
+            placeholder="Details…"
+          />
+          <button
+            className="btn secondary"
+            style={{ marginTop: 6 }}
+            onClick={() => setInfoSections((prev) => prev.filter((_, idx) => idx !== i))}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        className="btn secondary"
+        onClick={() => setInfoSections((prev) => [...prev, { heading: '', body: '' }])}
+      >
+        + Add info section
+      </button>
+
       <div style={{ marginTop: '1rem' }}>
-        <button className="btn secondary" disabled={busy} onClick={save}>
+        <button className="btn" disabled={busy} onClick={save}>
           {busy ? 'Saving…' : 'Save details'}
         </button>
       </div>

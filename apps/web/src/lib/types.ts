@@ -17,6 +17,11 @@ export interface Venue {
 
 export type AgeRestriction = 'ALL_AGES' | 'AGES_16_PLUS' | 'AGES_18_PLUS' | 'AGES_21_PLUS';
 
+export interface EventInfoSection {
+  heading: string;
+  body: string;
+}
+
 export interface EventCard {
   id: string;
   title: string;
@@ -52,6 +57,8 @@ export interface EventPage {
   slug: string;
   description: string | null;
   imageUrl: string | null;
+  refundPolicy: string | null;
+  infoSections: EventInfoSection[];
   category: string | null;
   ageRestriction: AgeRestriction | null;
   doorsAt: string | null;
@@ -163,6 +170,8 @@ export interface OrganizerEvent {
   slug: string;
   description: string | null;
   imageUrl: string | null;
+  refundPolicy: string | null;
+  infoSections: EventInfoSection[];
   category: string | null;
   ageRestriction: AgeRestriction | null;
   venueId: string | null;

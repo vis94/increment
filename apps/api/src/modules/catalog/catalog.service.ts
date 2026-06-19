@@ -9,7 +9,14 @@ import {
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
-import { events, venues, ticketTypes, discountCodes, discountCodeTicketTypes } from '../../db/schema/catalog';
+import {
+  events,
+  venues,
+  ticketTypes,
+  discountCodes,
+  discountCodeTicketTypes,
+  type EventInfoSection,
+} from '../../db/schema/catalog';
 import { ticketInventory, discountRedemptions } from '../../db/schema/ordering';
 import { getConnectStatus } from '../identity/org.service';
 import { recordAudit } from '../../shared/audit';
@@ -65,6 +72,8 @@ export interface CreateEventDto {
   slug: string;
   description?: string | null;
   imageUrl?: string | null; // cover/poster URL (http[s] only)
+  refundPolicy?: string | null;
+  infoSections?: EventInfoSection[] | null; // ordered FAQ/info blocks
   category?: string | null; // one of EVENT_CATEGORIES
   ageRestriction?: string | null; // one of AGE_RESTRICTIONS
   venueId?: string | null; // a venue owned by this org
@@ -327,6 +336,8 @@ export class CatalogService implements CatalogProvider {
         slug,
         description: dto.description ?? null,
         imageUrl: normalizeImageUrl(dto.imageUrl),
+        refundPolicy: emptyToNull(dto.refundPolicy),
+        infoSections: normalizeInfoSections(dto.infoSections),
         category: normalizeCategory(dto.category),
         ageRestriction: normalizeAge(dto.ageRestriction),
         venueId,
@@ -351,6 +362,8 @@ export class CatalogService implements CatalogProvider {
     if (dto.slug !== undefined) patch.slug = normalizeSlug(req(dto.slug, 'slug'));
     if (dto.description !== undefined) patch.description = dto.description ?? null;
     if (dto.imageUrl !== undefined) patch.imageUrl = normalizeImageUrl(dto.imageUrl);
+    if (dto.refundPolicy !== undefined) patch.refundPolicy = emptyToNull(dto.refundPolicy);
+    if (dto.infoSections !== undefined) patch.infoSections = normalizeInfoSections(dto.infoSections);
     if (dto.category !== undefined) patch.category = normalizeCategory(dto.category);
     if (dto.ageRestriction !== undefined) patch.ageRestriction = normalizeAge(dto.ageRestriction);
     if (dto.venueId !== undefined) patch.venueId = await this.resolveVenueId(orgId, dto.venueId);
@@ -635,6 +648,31 @@ function emptyToNull(v: string | null | undefined): string | null {
   if (v == null) return null;
   const s = v.trim();
   return s === '' ? null : s;
+}
+
+const MAX_INFO_SECTIONS = 30;
+const MAX_HEADING = 200;
+const MAX_BODY = 5000;
+
+// Ordered FAQ/info blocks. Trims, drops fully-empty rows, and bounds count/length. Each row must
+// be { heading, body } strings — rejects anything malformed so only clean data reaches the column.
+function normalizeInfoSections(v: EventInfoSection[] | null | undefined): EventInfoSection[] {
+  if (v == null) return [];
+  if (!Array.isArray(v)) throw new BadRequestException('infoSections must be an array');
+  if (v.length > MAX_INFO_SECTIONS)
+    throw new BadRequestException(`infoSections is limited to ${MAX_INFO_SECTIONS} entries`);
+  const out: EventInfoSection[] = [];
+  for (const s of v) {
+    if (typeof s !== 'object' || s === null)
+      throw new BadRequestException('each info section must be an object');
+    const heading = typeof s.heading === 'string' ? s.heading.trim() : '';
+    const body = typeof s.body === 'string' ? s.body.trim() : '';
+    if (heading === '' && body === '') continue; // drop blank rows
+    if (heading.length > MAX_HEADING) throw new BadRequestException('info section heading is too long');
+    if (body.length > MAX_BODY) throw new BadRequestException('info section body is too long');
+    out.push({ heading, body });
+  }
+  return out;
 }
 
 function normalizeCategory(v: string | null | undefined): string | null {

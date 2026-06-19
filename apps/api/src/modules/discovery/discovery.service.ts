@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { CATALOG_PROVIDER, type CatalogProvider, type CatalogVenue } from '../catalog/catalog-provider';
+import type { EventInfoSection } from '../../db/schema/catalog';
 import {
   getPublicOrganizationBySlug,
   getPublicOrganizationsByIds,
@@ -61,6 +62,8 @@ export interface EventPage {
   slug: string;
   description: string | null;
   imageUrl: string | null;
+  refundPolicy: string | null;
+  infoSections: EventInfoSection[];
   category: string | null;
   ageRestriction: string | null;
   doorsAt: Date | null;
@@ -161,6 +164,8 @@ export class DiscoveryService {
       slug: event.slug,
       description: event.description,
       imageUrl: event.imageUrl,
+      refundPolicy: event.refundPolicy,
+      infoSections: event.infoSections,
       category: event.category,
       ageRestriction: event.ageRestriction,
       doorsAt: event.doorsAt,

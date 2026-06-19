@@ -262,6 +262,36 @@ test('event accepts Tier-1 fields (venue/category/age/doors/subtitle) and valida
   assert.equal(cleared.venueId, null);
 });
 
+test('event refundPolicy + infoSections are sanitized, bounded, and default to []', async () => {
+  const { db } = await createTestDb();
+  const svc = new CatalogService(db);
+  const orgId = await makeOrg(db);
+
+  const ev = await svc.createEvent(orgId, {
+    title: 'Fest',
+    slug: 'fest',
+    refundPolicy: '  All sales final.  ',
+    infoSections: [
+      { heading: ' Parking ', body: ' Lot opens at 5pm. ' },
+      { heading: '', body: '' }, // fully-blank row is dropped
+    ],
+  });
+  assert.equal(ev.refundPolicy, 'All sales final.', 'trimmed');
+  assert.deepEqual(ev.infoSections, [{ heading: 'Parking', body: 'Lot opens at 5pm.' }]);
+
+  // Not provided ⇒ stored as [] (column default).
+  const bare = await svc.createEvent(orgId, { title: 'Bare', slug: 'bare' });
+  assert.deepEqual(bare.infoSections, []);
+
+  // Bounded count.
+  const many = Array.from({ length: 31 }, (_, i) => ({ heading: `H${i}`, body: 'x' }));
+  await assert.rejects(() => svc.createEvent(orgId, { title: 'X', slug: 'x9', infoSections: many }), /30 entries/i);
+
+  // Update replaces the whole array.
+  const updated = await svc.updateEvent(orgId, ev.id, { infoSections: [{ heading: 'FAQ', body: 'Q&A' }] });
+  assert.deepEqual(updated.infoSections, [{ heading: 'FAQ', body: 'Q&A' }]);
+});
+
 test('capacity cannot be lowered below tickets already sold/held (no-oversell)', async () => {
   const { db } = await createTestDb();
   const svc = new CatalogService(db);

@@ -142,6 +142,8 @@ test('event page includes venue + subtitle + ageRestriction + doorsAt', async ()
     title: 'Two Friends', slug: 'two-friends', subtitle: 'late night', ageRestriction: 'AGES_21_PLUS',
     venueId: venue.id, doorsAt: '2026-08-30T21:30:00Z', startsAt: '2026-08-30T22:30:00Z',
     timezone: 'America/Los_Angeles',
+    refundPolicy: 'All sales final.',
+    infoSections: [{ heading: 'Parking', body: 'Lot opens at 9pm.' }],
   });
   await catalog.createTicketType(orgId, ev.id, { name: 'GA', priceCents: 6000, quantityTotal: 100 });
   await catalog.publishEvent(orgId, ev.id);
@@ -152,6 +154,8 @@ test('event page includes venue + subtitle + ageRestriction + doorsAt', async ()
   assert.ok(page.doorsAt instanceof Date);
   assert.equal(page.venue?.name, 'EBC at Night');
   assert.equal(page.venue?.region, 'NV');
+  assert.equal(page.refundPolicy, 'All sales final.');
+  assert.deepEqual(page.infoSections, [{ heading: 'Parking', body: 'Lot opens at 9pm.' }]);
 });
 
 test('pagination caps the page size and offsets', async () => {

@@ -56,6 +56,11 @@ function eventDetail(ev) {
     imageUrl: ev.imageUrl, category: ev.category, ageRestriction: ev.slug === 'vinyl-night' ? 'AGES_21_PLUS' : null,
     doorsAt: null, startsAt: ev.startsAt, endsAt: ev.endsAt, timezone: ev.timezone, currency: ev.currency,
     organization: ev.organization, venue: ev.venue,
+    refundPolicy: 'All sales final. Tickets are non-refundable but may be transferred.',
+    infoSections: [
+      { heading: 'Parking', body: 'Paid lots adjacent to the venue; rideshare drop-off on the south side.' },
+      { heading: 'Accessibility', body: 'Wheelchair-accessible entrances and viewing areas. Email us for accommodations.' },
+    ],
     ticketTypes: [
       { id: `${ev.id}-ga`, name: 'General Admission', description: 'Standing room, all ages.', priceCents: ev.priceFromCents, currency: ev.currency, maxPerOrder: 8, available: 120, soldOut: false },
       { id: `${ev.id}-vip`, name: 'VIP', description: 'Front section + dedicated bar.', priceCents: ev.priceFromCents + 6000, currency: ev.currency, maxPerOrder: 4, available: 12, soldOut: false },

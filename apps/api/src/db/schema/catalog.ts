@@ -5,6 +5,7 @@ import {
   integer,
   char,
   doublePrecision,
+  jsonb,
   timestamp,
   boolean,
   uniqueIndex,
@@ -12,6 +13,14 @@ import {
   primaryKey,
   check,
 } from 'drizzle-orm/pg-core';
+
+// A free-form info/FAQ block on an event ("Parking", "Accessibility", "FAQ"). Display-only,
+// ordered, variable-length — stored as a JSONB array on the event (not a child table) since it
+// is never queried independently. Adding a field here is backward-compatible.
+export interface EventInfoSection {
+  heading: string;
+  body: string;
+}
 import { sql } from 'drizzle-orm';
 import { timestamps } from './_helpers';
 import { eventStatus, ticketTypeStatus, ageRestriction, discountType, discountStatus } from './enums';
@@ -57,6 +66,11 @@ export const events = pgTable(
     slug: text('slug').notNull(),
     description: text('description'),
     imageUrl: text('image_url'), // cover/poster URL (http[s]); NULL ⇒ buyer UI shows a placeholder
+    refundPolicy: text('refund_policy'), // shown on the event page; may feed refund logic later
+    infoSections: jsonb('info_sections') // ordered FAQ/info blocks (display-only)
+      .$type<EventInfoSection[]>()
+      .notNull()
+      .default([]),
     category: text('category'), // discovery facet (music/comedy/…); validated against a known set
     ageRestriction: ageRestriction('age_restriction'), // NULL ⇒ unspecified
     venueId: uuid('venue_id').references(() => venues.id), // NULL ⇒ no location set yet
