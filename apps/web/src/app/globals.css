@@ -1,4 +1,133 @@
-/* Minimal, clean baseline — no CSS framework yet (keep deps light for the v1 scaffold). */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Increment design system (Phase 8 / W1)
+
+   Two surfaces, two themes, one app:
+     • BUYER  → dark, Tixr-style image-forward          → `.theme-buyer`  (built now)
+     • STUDIO → light, Eventbrite-style organizer portal → `.theme-studio` (stub; page #5)
+
+   Themes are SURFACE-SCOPED (wrapper classes), not global, so the legacy plain-CSS surfaces
+   (dashboard/admin/account/scan/invite/checkout — the block at the bottom of this file) keep
+   working untouched while we migrate one surface at a time. Tokens follow the shadcn/ui
+   convention; values come from docs/design/README.md.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* Bridge our CSS-variable tokens to Tailwind utilities (bg-background, text-muted-foreground,
+   border-border, rounded-pill, font-sans, font-mono, …). `inline` keeps them as var() refs so
+   each utility resolves against the nearest theme wrapper at render time. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-pill: 999px;
+
+  --font-sans: var(--font-hanken), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    Helvetica, Arial, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+/* ── Buyer theme tokens — docs/design/README.md (light, editorial, lime-green accent) ──
+   White base, near-black ink, lime-green highlight, hairline grey borders. Hanken Grotesk
+   for display/body, JetBrains Mono for eyebrows/dates/prices. */
+.theme-buyer {
+  --radius: 0.875rem; /* cards ≈14px; pills use rounded-full directly */
+
+  --background: oklch(1 0 0); /* white page */
+  --foreground: oklch(0.18 0.01 250); /* near-black ink */
+
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.01 250);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.01 250);
+
+  --primary: oklch(0.18 0.01 250); /* ink — primary pill buttons (Get Tickets) */
+  --primary-foreground: oklch(1 0 0);
+
+  --secondary: oklch(0.97 0.004 250); /* subtle grey surface (featured bg, footer) */
+  --secondary-foreground: oklch(0.25 0.01 250);
+  --muted: oklch(0.97 0.004 250);
+  --muted-foreground: oklch(0.5 0.01 250); /* secondary text */
+
+  --accent: oklch(0.84 0.19 130); /* lime-green — search, tags, featured badge, logo mark */
+  --accent-foreground: oklch(0.2 0.04 130); /* dark green text on the lime chip */
+
+  --destructive: oklch(0.58 0.22 25);
+  --destructive-foreground: oklch(1 0 0);
+  --success: oklch(0.65 0.17 145);
+  --success-foreground: oklch(0.18 0.04 145);
+  --warning: oklch(0.82 0.16 80);
+  --warning-foreground: oklch(0.28 0.06 80);
+
+  --border: oklch(0.9 0.004 250); /* hairline borders */
+  --input: oklch(0.9 0.004 250);
+  --ring: oklch(0.18 0.01 250); /* ink focus ring — high-contrast on light */
+
+  /* design extras (bespoke buyer components) */
+  --surface-2: oklch(0.97 0.004 250);
+  --text-dim: oklch(0.55 0.01 250);
+  --headline-muted: oklch(0.72 0.02 250); /* the muted second line in the hero headline */
+}
+
+/* Diagonal-hatch poster placeholder — used wherever a real event image (imageUrl) does not
+   exist yet (backend follow-up). Keeps the image-forward layout intact without faking content. */
+.poster-hatch {
+  background: repeating-linear-gradient(
+    135deg,
+    oklch(0.91 0.006 250),
+    oklch(0.91 0.006 250) 11px,
+    oklch(0.95 0.004 250) 11px,
+    oklch(0.95 0.004 250) 22px
+  );
+}
+
+/* Base resets — SCOPED to the buyer surface so legacy surfaces are untouched. */
+@layer base {
+  .theme-buyer {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Default any bare `border` utility inside the buyer surface to the token color
+     (shadcn relies on this so components can write `border` without a color). */
+  .theme-buyer *,
+  .theme-buyer ::after,
+  .theme-buyer ::before {
+    border-color: var(--border);
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   LEGACY plain-CSS surfaces — DO NOT DELETE until each is migrated to the design
+   system. Used by /dashboard, /admin, /account, /scan, /invite, /checkout.
+   ════════════════════════════════════════════════════════════════════════════ */
 :root {
   --bg: #fafafa;
   --fg: #111827;
@@ -24,11 +153,16 @@ body {
   line-height: 1.5;
 }
 
-a {
+/* Scoped to the legacy surfaces (.container / .nav) — an unlayered global `a` rule would
+   otherwise beat the buyer surface's Tailwind color utilities (which live in a CSS layer) and
+   tint every buyer link the legacy accent. */
+.container a,
+.nav a {
   color: var(--accent);
   text-decoration: none;
 }
-a:hover {
+.container a:hover,
+.nav a:hover {
   text-decoration: underline;
 }
 
@@ -36,6 +170,24 @@ a:hover {
   max-width: 880px;
   margin: 0 auto;
   padding: 0 1.25rem 4rem;
+}
+
+/* Tailwind's preflight zeroes heading sizes; restore them for the legacy surfaces
+   (scoped to .container so the buyer surface is unaffected). */
+.container h1 {
+  font-size: 1.6rem;
+  font-weight: 700;
+  margin: 0 0 1rem;
+}
+.container h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin: 1.5rem 0 0.75rem;
+}
+.container h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 1rem 0 0.5rem;
 }
 
 .nav {
@@ -92,9 +244,11 @@ a:hover {
   border: 1px solid var(--border);
 }
 
-input,
-select,
-textarea {
+/* Scoped to .container so these element resets never leak into the buyer (.theme-buyer)
+   surface and fight the shadcn form components. */
+.container input,
+.container select,
+.container textarea {
   width: 100%;
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--border);
@@ -103,7 +257,7 @@ textarea {
   background: var(--card);
   color: var(--fg);
 }
-label {
+.container label {
   display: block;
   font-size: 0.85rem;
   font-weight: 600;

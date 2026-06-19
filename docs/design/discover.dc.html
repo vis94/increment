@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Hanken Grotesk', sans-serif; -webkit-font-smoothing: antialiased; background: #fff; }
+  .ev-card:hover .ev-img { transform: scale(1.03); }
+  .ev-img { transition: transform .5s cubic-bezier(.2,.7,.2,1); }
+  .ev-card { transition: transform .25s ease; }
+  .ev-card:hover { transform: translateY(-4px); }
+</style>
+</helmet>
+
+<div style="max-width:1280px;margin:0 auto;">
+
+  <!-- NAV -->
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:24px 50px;border-bottom:1px solid oklch(0.93 0.004 250);">
+    <div style="display:flex;align-items:center;gap:11px;">
+      <div style="display:flex;align-items:flex-end;gap:3px;height:22px;">
+        <div style="width:5px;height:9px;background:oklch(0.2 0.01 250);border-radius:1px;"></div>
+        <div style="width:5px;height:15px;background:oklch(0.2 0.01 250);border-radius:1px;"></div>
+        <div style="width:5px;height:22px;background:oklch(0.84 0.19 130);border-radius:1px;"></div>
+      </div>
+      <span style="font-size:21px;font-weight:800;letter-spacing:-0.02em;color:oklch(0.18 0.01 250);">Increment</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:36px;">
+      <span style="font-size:15px;font-weight:500;color:oklch(0.4 0.01 250);">Discover</span>
+      <span style="font-size:15px;font-weight:500;color:oklch(0.4 0.01 250);">Venues</span>
+      <span style="font-size:15px;font-weight:500;color:oklch(0.4 0.01 250);">For Organizers</span>
+      <span style="font-size:15px;font-weight:500;color:oklch(0.4 0.01 250);">Help</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:22px;">
+      <span style="font-size:15px;font-weight:600;color:oklch(0.2 0.01 250);">Sign In</span>
+      <div style="background:oklch(0.18 0.01 250);color:#fff;font-size:14px;font-weight:600;padding:11px 22px;border-radius:999px;">Sell Tickets</div>
+    </div>
+  </div>
+
+  <!-- HERO -->
+  <div style="padding:62px 50px 40px;">
+    <div style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;letter-spacing:0.14em;text-transform:uppercase;color:oklch(0.55 0.01 250);margin-bottom:22px;">Discover · San Francisco</div>
+    <h1 style="margin:0;font-size:74px;line-height:0.98;font-weight:800;letter-spacing:-0.035em;color:oklch(0.16 0.01 250);max-width:900px;">Find your<br>next night <span style="color:oklch(0.72 0.02 250);">out.</span></h1>
+
+    <!-- SEARCH BAR -->
+    <div style="margin-top:40px;display:flex;align-items:stretch;background:#fff;border:1px solid oklch(0.9 0.004 250);border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.06);max-width:880px;overflow:hidden;">
+      <div style="flex:1.4;padding:18px 24px;border-right:1px solid oklch(0.93 0.004 250);">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:oklch(0.6 0.01 250);margin-bottom:5px;">What</div>
+        <div style="font-size:16px;font-weight:600;color:oklch(0.2 0.01 250);">Artists, teams, shows…</div>
+      </div>
+      <div style="flex:1;padding:18px 24px;border-right:1px solid oklch(0.93 0.004 250);">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:oklch(0.6 0.01 250);margin-bottom:5px;">Where</div>
+        <div style="font-size:16px;font-weight:600;color:oklch(0.2 0.01 250);">San Francisco</div>
+      </div>
+      <div style="flex:1;padding:18px 24px;">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:oklch(0.6 0.01 250);margin-bottom:5px;">When</div>
+        <div style="font-size:16px;font-weight:600;color:oklch(0.55 0.01 250);">Any date</div>
+      </div>
+      <div style="display:flex;align-items:center;padding:8px;">
+        <div style="background:oklch(0.84 0.19 130);color:oklch(0.2 0.04 130);font-size:15px;font-weight:700;height:100%;display:flex;align-items:center;padding:0 30px;border-radius:11px;">Search</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CATEGORY CHIPS -->
+  <div style="padding:8px 50px 30px;display:flex;gap:10px;flex-wrap:wrap;">
+    <div style="background:oklch(0.18 0.01 250);color:#fff;font-size:14px;font-weight:600;padding:10px 20px;border-radius:999px;">All Events</div>
+    <div style="background:#fff;border:1px solid oklch(0.9 0.004 250);color:oklch(0.3 0.01 250);font-size:14px;font-weight:600;padding:10px 20px;border-radius:999px;">Music</div>
+    <div style="background:#fff;border:1px solid oklch(0.9 0.004 250);color:oklch(0.3 0.01 250);font-size:14px;font-weight:600;padding:10px 20px;border-radius:999px;">Comedy</div>
+    <div style="background:#fff;border:1px solid oklch(0.9 0.004 250);color:oklch(0.3 0.01 250);font-size:14px;font-weight:600;padding:10px 20px;border-radius:999px;">Sports</div>
+    <div style="background:#fff;border:1px solid oklch(0.9 0.004 250);color:oklch(0.3 0.01 250);font-size:14px;font-weight:600;padding:10px 20px;border-radius:999px;">Theater</div>
+    <div style="background:#fff;border:1px solid oklch(0.9 0.004 250);color:oklch(0.3 0.01 250);font-size:14px;font-weight:600;padding:10px 20px;border-radius:999px;">Nightlife</div>
+  </div>
+
+  <!-- FEATURED -->
+  <div style="padding:0 50px 16px;">
+    <div style="display:flex;background:oklch(0.97 0.004 250);border-radius:20px;overflow:hidden;border:1px solid oklch(0.93 0.004 250);">
+      <div style="flex:1.25;position:relative;min-height:340px;background:repeating-linear-gradient(135deg,oklch(0.9 0.006 250),oklch(0.9 0.006 250) 12px,oklch(0.94 0.004 250) 12px,oklch(0.94 0.004 250) 24px);display:flex;align-items:center;justify-content:center;">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:oklch(0.62 0.01 250);">festival hero image</span>
+        <div style="position:absolute;top:22px;left:22px;background:oklch(0.84 0.19 130);color:oklch(0.2 0.04 130);font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:7px 12px;border-radius:7px;">Featured</div>
+      </div>
+      <div style="flex:1;padding:44px 44px;display:flex;flex-direction:column;justify-content:center;">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:oklch(0.55 0.01 250);margin-bottom:14px;">Jun 28–30 · Golden Gate Park</div>
+        <h2 style="margin:0 0 14px;font-size:42px;line-height:1;font-weight:800;letter-spacing:-0.03em;color:oklch(0.16 0.01 250);">Sunwave<br>Festival 2026</h2>
+        <p style="margin:0 0 28px;font-size:16px;line-height:1.5;color:oklch(0.45 0.01 250);max-width:380px;">Three days. Forty artists across five stages. The West Coast's biggest open-air weekend returns.</p>
+        <div style="display:flex;align-items:center;gap:18px;">
+          <div style="background:oklch(0.18 0.01 250);color:#fff;font-size:15px;font-weight:600;padding:13px 26px;border-radius:999px;">Get Tickets</div>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:14px;color:oklch(0.45 0.01 250);">from <span style="color:oklch(0.16 0.01 250);font-weight:600;">$120</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GRID HEADER -->
+  <div style="padding:34px 50px 18px;display:flex;align-items:baseline;justify-content:space-between;">
+    <h3 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-0.02em;color:oklch(0.16 0.01 250);">Happening this week</h3>
+    <span style="font-size:14px;font-weight:600;color:oklch(0.45 0.01 250);">View all →</span>
+  </div>
+
+  <!-- EVENT GRID -->
+  <div style="padding:0 50px 56px;display:grid;grid-template-columns:repeat(3,1fr);gap:28px;">
+    <sc-for list="{{ events }}" as="ev" hint-placeholder-count="9">
+      <div class="ev-card" style="display:flex;flex-direction:column;cursor:pointer;">
+        <div style="position:relative;aspect-ratio:1/1;border-radius:14px;overflow:hidden;">
+          <div class="ev-img" style="position:absolute;inset:0;background:repeating-linear-gradient(135deg,oklch(0.91 0.006 250),oklch(0.91 0.006 250) 11px,oklch(0.95 0.004 250) 11px,oklch(0.95 0.004 250) 22px);display:flex;align-items:center;justify-content:center;">
+            <span style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:oklch(0.64 0.01 250);">event poster</span>
+          </div>
+          <div style="position:absolute;top:12px;left:12px;background:rgba(255,255,255,.92);backdrop-filter:blur(4px);color:oklch(0.25 0.01 250);font-size:12px;font-weight:600;padding:5px 11px;border-radius:7px;">{{ ev.cat }}</div>
+          <sc-if value="{{ ev.tag }}" hint-placeholder-val="{{ false }}">
+            <div style="position:absolute;top:12px;right:12px;background:oklch(0.84 0.19 130);color:oklch(0.2 0.04 130);font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;padding:5px 10px;border-radius:7px;">{{ ev.tag }}</div>
+          </sc-if>
+        </div>
+        <div style="padding-top:16px;">
+          <div style="font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500;letter-spacing:0.06em;text-transform:uppercase;color:oklch(0.55 0.01 250);margin-bottom:7px;">{{ ev.date }}</div>
+          <div style="font-size:19px;font-weight:700;letter-spacing:-0.015em;line-height:1.15;color:oklch(0.16 0.01 250);margin-bottom:6px;">{{ ev.title }}</div>
+          <div style="font-size:14px;font-weight:500;color:oklch(0.5 0.01 250);margin-bottom:14px;">{{ ev.venue }}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;padding-top:13px;border-top:1px solid oklch(0.93 0.004 250);">
+            <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:oklch(0.45 0.01 250);">from <span style="color:oklch(0.16 0.01 250);font-weight:600;">{{ ev.price }}</span></span>
+            <span style="font-size:13px;font-weight:600;color:oklch(0.18 0.01 250);">Tickets →</span>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+
+  <!-- FOOTER -->
+  <div style="background:oklch(0.97 0.004 250);border-top:1px solid oklch(0.93 0.004 250);padding:40px 50px;display:flex;align-items:center;justify-content:space-between;">
+    <div style="display:flex;align-items:center;gap:11px;">
+      <div style="display:flex;align-items:flex-end;gap:3px;height:18px;">
+        <div style="width:4px;height:7px;background:oklch(0.35 0.01 250);border-radius:1px;"></div>
+        <div style="width:4px;height:12px;background:oklch(0.35 0.01 250);border-radius:1px;"></div>
+        <div style="width:4px;height:18px;background:oklch(0.84 0.19 130);border-radius:1px;"></div>
+      </div>
+      <span style="font-size:17px;font-weight:800;letter-spacing:-0.02em;color:oklch(0.25 0.01 250);">Increment</span>
+    </div>
+    <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:oklch(0.55 0.01 250);">© 2026 Increment — Tickets, simplified.</span>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const events = [
+      { title: "Neon Dusk", cat: "Music", venue: "The Fillmore", date: "Sat · Jun 21", price: "$45", tag: "Selling fast" },
+      { title: "Midnight Comedy Hour", cat: "Comedy", venue: "Comedy Cellar", date: "Sun · Jun 22", price: "$28", tag: "" },
+      { title: "Warriors vs. Celtics", cat: "Sports", venue: "Chase Center", date: "Tue · Jun 24", price: "$89", tag: "Few left" },
+      { title: "Hamlet, Reimagined", cat: "Theater", venue: "Curran Theatre", date: "Wed · Jun 25", price: "$52", tag: "" },
+      { title: "Phoebe & the Echoes", cat: "Music", venue: "The Independent", date: "Sun · Jun 29", price: "$38", tag: "" },
+      { title: "Late Night Jazz", cat: "Music", venue: "SFJAZZ Center", date: "Wed · Jul 02", price: "$40", tag: "" },
+      { title: "Improv All-Stars", cat: "Comedy", venue: "Punch Line SF", date: "Thu · Jul 03", price: "$25", tag: "" },
+      { title: "Open Decks: Vinyl Night", cat: "Nightlife", venue: "Monarch", date: "Sat · Jul 05", price: "$15", tag: "" },
+      { title: "Sunwave Day Party", cat: "Nightlife", venue: "Public Works", date: "Sun · Jul 06", price: "$30", tag: "New" }
+    ];
+    return { events };
+  }
+}
+</script>
+</body>
+</html>
