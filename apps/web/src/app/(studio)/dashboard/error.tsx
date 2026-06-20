@@ -3,10 +3,12 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { RotateCcw } from 'lucide-react';
+import { isChunkLoadError, maybeReloadForChunk } from '@/lib/chunk-recovery';
 
 // Segment error boundary for the whole organizer dashboard. Any uncaught client exception in a
 // dashboard route renders this (instead of the app-wide "Application error" white screen), with a
-// Try-again reset and a safe link home. Keeps a transient render/navigation glitch recoverable.
+// Try-again reset and a safe link home. A stale-chunk error (after a deploy) auto-reloads to the
+// new build.
 export default function DashboardError({
   error,
   reset,
@@ -14,10 +16,21 @@ export default function DashboardError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const chunk = isChunkLoadError(error);
+
   useEffect(() => {
-    // Surfaces in the browser console (and any wired error tracker) for diagnosis.
     console.error('Studio dashboard error:', error);
+    maybeReloadForChunk(error);
   }, [error]);
+
+  if (chunk) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
+        <h2 className="text-lg font-bold">Updating to the latest version…</h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">Reloading to pick up a new release.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
