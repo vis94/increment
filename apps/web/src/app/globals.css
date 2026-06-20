@@ -95,6 +95,46 @@
   --headline-muted: oklch(0.72 0.02 250); /* the muted second line in the hero headline */
 }
 
+/* ── Organizer Studio theme — DARK (docs/design/organizer-sign-in.dc.html). Same lime accent as
+   the buyer surface, but dark so the organizer and attendee experiences feel distinct. Here the
+   PRIMARY action is lime (e.g. "Sign in to dashboard"), unlike the buyer surface where it's ink. */
+.theme-studio {
+  --radius: 0.75rem; /* 12px inputs/buttons */
+
+  --background: oklch(0.12 0.008 260); /* near-black blue-grey page */
+  --foreground: oklch(0.98 0.005 260); /* near-white text */
+
+  --card: oklch(0.16 0.008 260); /* panels, inputs */
+  --card-foreground: oklch(0.98 0.005 260);
+  --popover: oklch(0.16 0.008 260);
+  --popover-foreground: oklch(0.98 0.005 260);
+
+  --primary: oklch(0.84 0.19 130); /* lime */
+  --primary-foreground: oklch(0.2 0.04 130); /* dark-green text on lime */
+
+  --secondary: oklch(0.2 0.012 260); /* raised surface / hover */
+  --secondary-foreground: oklch(0.92 0.005 260);
+  --muted: oklch(0.2 0.012 260);
+  --muted-foreground: oklch(0.62 0.01 260); /* secondary text */
+
+  --accent: oklch(0.84 0.19 130);
+  --accent-foreground: oklch(0.2 0.04 130);
+
+  --destructive: oklch(0.62 0.2 25);
+  --destructive-foreground: oklch(0.98 0.005 260);
+  --success: oklch(0.78 0.16 150);
+  --success-foreground: oklch(0.2 0.04 150);
+  --warning: oklch(0.8 0.15 80);
+  --warning-foreground: oklch(0.22 0.05 80);
+
+  --border: oklch(0.26 0.01 260); /* hairline borders */
+  --input: oklch(0.28 0.01 260);
+  --ring: oklch(0.84 0.19 130); /* lime focus ring */
+
+  --surface-2: oklch(0.2 0.012 260);
+  --text-dim: oklch(0.5 0.01 260);
+}
+
 /* Diagonal-hatch poster placeholder — used wherever a real event image (imageUrl) does not
    exist yet (backend follow-up). Keeps the image-forward layout intact without faking content. */
 .poster-hatch {
@@ -109,17 +149,21 @@
 
 /* Base resets — SCOPED to the buyer surface so legacy surfaces are untouched. */
 @layer base {
-  .theme-buyer {
+  .theme-buyer,
+  .theme-studio {
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
-  /* Default any bare `border` utility inside the buyer surface to the token color
+  /* Default any bare `border` utility inside a themed surface to the token color
      (shadcn relies on this so components can write `border` without a color). */
   .theme-buyer *,
   .theme-buyer ::after,
-  .theme-buyer ::before {
+  .theme-buyer ::before,
+  .theme-studio *,
+  .theme-studio ::after,
+  .theme-studio ::before {
     border-color: var(--border);
   }
 }

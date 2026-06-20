@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Hanken Grotesk', sans-serif; -webkit-font-smoothing: antialiased; }
+  .org-input { transition: border-color .18s ease, background .18s ease; }
+  .org-input:focus-within { border-color: oklch(0.84 0.19 130) !important; background: oklch(0.2 0.012 260) !important; }
+  .org-field { background: transparent; border: none; outline: none; width: 100%; font-family: 'Hanken Grotesk', sans-serif; font-size: 16px; font-weight: 500; color: oklch(0.96 0.005 260); }
+  .org-field::placeholder { color: oklch(0.5 0.01 260); font-weight: 500; }
+  .org-btn { transition: transform .15s ease, box-shadow .2s ease; }
+  .org-btn:hover { transform: translateY(-1px); box-shadow: 0 0 38px oklch(0.84 0.19 130 / 0.5); }
+  .org-btn:active { transform: translateY(0); }
+  .org-sso { transition: border-color .18s ease, background .18s ease; }
+  .org-sso:hover { border-color: oklch(0.4 0.01 260); background: oklch(0.21 0.012 260); }
+  .org-link { transition: color .15s ease; cursor: pointer; }
+  .org-link:hover { color: oklch(0.9 0.06 130) !important; }
+</style>
+</helmet>
+
+<div style="min-height:100vh;display:flex;background:oklch(0.12 0.008 260);font-family:'Hanken Grotesk',sans-serif;">
+
+  <!-- ============ LEFT — SPOTLIGHT BRAND PANEL ============ -->
+  <div style="flex:1.05;position:relative;overflow:hidden;background:oklch(0.15 0.008 260);border-right:1px solid oklch(0.22 0.01 260);display:flex;flex-direction:column;justify-content:space-between;padding:52px 56px;">
+
+    <!-- ambient glows -->
+    <div style="position:absolute;top:-180px;left:-120px;width:560px;height:560px;border-radius:50%;background:radial-gradient(circle,oklch(0.84 0.19 130 / 0.16),transparent 68%);pointer-events:none;"></div>
+    <div style="position:absolute;bottom:-220px;right:-160px;width:600px;height:600px;border-radius:50%;background:radial-gradient(circle,oklch(0.84 0.19 130 / 0.07),transparent 70%);pointer-events:none;"></div>
+
+    <!-- logo -->
+    <div style="position:relative;display:flex;align-items:center;gap:11px;">
+      <div style="display:flex;align-items:flex-end;gap:3px;height:24px;">
+        <div style="width:5px;height:10px;background:oklch(0.7 0.01 260);border-radius:1px;"></div>
+        <div style="width:5px;height:16px;background:oklch(0.7 0.01 260);border-radius:1px;"></div>
+        <div style="width:5px;height:24px;background:oklch(0.84 0.19 130);border-radius:1px;"></div>
+      </div>
+      <span style="font-size:22px;font-weight:800;letter-spacing:-0.02em;color:oklch(0.98 0.005 260);">Increment</span>
+      <span style="margin-left:8px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:500;letter-spacing:0.1em;text-transform:uppercase;color:oklch(0.84 0.19 130);border:1px solid oklch(0.84 0.19 130 / 0.4);border-radius:6px;padding:4px 9px;">Organizers</span>
+    </div>
+
+    <!-- center pitch -->
+    <div style="position:relative;max-width:520px;">
+      <div style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;letter-spacing:0.14em;text-transform:uppercase;color:oklch(0.84 0.19 130);margin-bottom:26px;">Organizer Console</div>
+      <h1 style="margin:0 0 24px;font-size:56px;line-height:1.02;font-weight:800;letter-spacing:-0.035em;color:oklch(0.98 0.005 260);">Run the show<br>from one <span style="color:oklch(0.84 0.19 130);">place.</span></h1>
+      <p style="margin:0 0 40px;font-size:18px;line-height:1.5;color:oklch(0.68 0.01 260);">Publish events, track sales in real time, manage entry, and get paid out — all from your Increment dashboard.</p>
+
+      <!-- stat row -->
+      <div style="display:flex;gap:40px;">
+        <div>
+          <div style="font-size:30px;font-weight:800;letter-spacing:-0.02em;color:oklch(0.98 0.005 260);">12,400+</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:oklch(0.58 0.01 260);margin-top:5px;">Events hosted</div>
+        </div>
+        <div style="width:1px;background:oklch(0.24 0.01 260);"></div>
+        <div>
+          <div style="font-size:30px;font-weight:800;letter-spacing:-0.02em;color:oklch(0.98 0.005 260);">$48M</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:oklch(0.58 0.01 260);margin-top:5px;">Paid to organizers</div>
+        </div>
+        <div style="width:1px;background:oklch(0.24 0.01 260);"></div>
+        <div>
+          <div style="font-size:30px;font-weight:800;letter-spacing:-0.02em;color:oklch(0.98 0.005 260);">2 min</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:oklch(0.58 0.01 260);margin-top:5px;">To publish</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- bottom quote -->
+    <div style="position:relative;display:flex;align-items:center;gap:14px;max-width:520px;">
+      <div style="width:38px;height:38px;border-radius:50%;background:repeating-linear-gradient(135deg,oklch(0.3 0.012 260),oklch(0.3 0.012 260) 6px,oklch(0.24 0.01 260) 6px,oklch(0.24 0.01 260) 12px);flex:none;"></div>
+      <p style="margin:0;font-size:14px;line-height:1.5;color:oklch(0.6 0.01 260);">"We sold out our first three shows on Increment. The dashboard makes door management painless."<br><span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:oklch(0.5 0.01 260);">— Mara L., The Lantern Room</span></p>
+    </div>
+  </div>
+
+  <!-- ============ RIGHT — SIGN IN FORM ============ -->
+  <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:48px;background:oklch(0.12 0.008 260);">
+    <div style="width:100%;max-width:420px;">
+
+      <div style="font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:oklch(0.58 0.01 260);margin-bottom:14px;">Sign in</div>
+      <h2 style="margin:0 0 10px;font-size:34px;font-weight:800;letter-spacing:-0.03em;color:oklch(0.98 0.005 260);">Welcome back.</h2>
+      <p style="margin:0 0 34px;font-size:15px;color:oklch(0.62 0.01 260);">Sign in to your organizer account to manage your events.</p>
+
+      <!-- SSO buttons -->
+      <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:26px;">
+        <div class="org-sso" style="display:flex;align-items:center;justify-content:center;gap:11px;padding:14px;border:1px solid oklch(0.28 0.01 260);border-radius:12px;cursor:pointer;background:oklch(0.16 0.008 260);">
+          <div style="width:18px;height:18px;border-radius:50%;background:conic-gradient(from -45deg, oklch(0.7 0.16 25), oklch(0.78 0.16 85), oklch(0.62 0.14 145), oklch(0.6 0.15 255), oklch(0.7 0.16 25));"></div>
+          <span style="font-size:15px;font-weight:600;color:oklch(0.92 0.005 260);">Continue with Google</span>
+        </div>
+        <div class="org-sso" style="display:flex;align-items:center;justify-content:center;gap:11px;padding:14px;border:1px solid oklch(0.28 0.01 260);border-radius:12px;cursor:pointer;background:oklch(0.16 0.008 260);">
+          <div style="width:16px;height:16px;border-radius:3px;background:oklch(0.85 0.005 260);"></div>
+          <span style="font-size:15px;font-weight:600;color:oklch(0.92 0.005 260);">Continue with Apple</span>
+        </div>
+      </div>
+
+      <!-- divider -->
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:26px;">
+        <div style="flex:1;height:1px;background:oklch(0.24 0.01 260);"></div>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:oklch(0.5 0.01 260);">or with email</span>
+        <div style="flex:1;height:1px;background:oklch(0.24 0.01 260);"></div>
+      </div>
+
+      <!-- email -->
+      <div style="margin-bottom:16px;">
+        <label style="display:block;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:500;letter-spacing:0.08em;text-transform:uppercase;color:oklch(0.6 0.01 260);margin-bottom:9px;">Work email</label>
+        <div class="org-input" style="background:oklch(0.16 0.008 260);border:1px solid oklch(0.28 0.01 260);border-radius:12px;padding:15px 16px;">
+          <input class="org-field" type="email" placeholder="you@venue.com" value="{{ email }}" onChange="{{ setEmail }}" />
+        </div>
+      </div>
+
+      <!-- password -->
+      <div style="margin-bottom:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;">
+          <label style="font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:500;letter-spacing:0.08em;text-transform:uppercase;color:oklch(0.6 0.01 260);">Password</label>
+          <span class="org-link" style="font-size:13px;font-weight:600;color:oklch(0.84 0.19 130);">Forgot?</span>
+        </div>
+        <div class="org-input" style="display:flex;align-items:center;background:oklch(0.16 0.008 260);border:1px solid oklch(0.28 0.01 260);border-radius:12px;padding:15px 16px;">
+          <input class="org-field" type="{{ pwType }}" placeholder="••••••••••" value="{{ password }}" onChange="{{ setPassword }}" />
+          <span class="org-link" style="font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:500;color:oklch(0.62 0.01 260);white-space:nowrap;margin-left:10px;" onClick="{{ togglePw }}">{{ pwLabel }}</span>
+        </div>
+      </div>
+
+      <!-- remember -->
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:26px;cursor:pointer;" onClick="{{ toggleRemember }}">
+        <div style="width:20px;height:20px;border-radius:6px;border:1px solid {{ rememberBorder }};background:{{ rememberBg }};display:flex;align-items:center;justify-content:center;flex:none;transition:all .15s ease;">
+          <sc-if value="{{ remember }}" hint-placeholder-val="{{ false }}">
+            <div style="width:9px;height:9px;border-radius:2px;background:oklch(0.2 0.04 130);"></div>
+          </sc-if>
+        </div>
+        <span style="font-size:14px;font-weight:500;color:oklch(0.72 0.01 260);">Keep me signed in on this device</span>
+      </div>
+
+      <!-- submit -->
+      <div class="org-btn" style="background:oklch(0.84 0.19 130);color:oklch(0.2 0.04 130);font-size:16px;font-weight:700;text-align:center;padding:16px;border-radius:12px;cursor:pointer;box-shadow:0 0 28px oklch(0.84 0.19 130 / 0.32);">Sign in to dashboard</div>
+
+      <!-- footer -->
+      <p style="margin:28px 0 0;text-align:center;font-size:14px;color:oklch(0.6 0.01 260);">New to Increment? <span class="org-link" style="font-weight:700;color:oklch(0.84 0.19 130);">Start selling tickets →</span></p>
+
+      <div style="margin-top:38px;text-align:center;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.04em;color:oklch(0.42 0.01 260);">Looking for tickets you bought? <span class="org-link" style="color:oklch(0.6 0.01 260);">Attendee sign in</span></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  state = { email: "", password: "", showPw: false, remember: true };
+  renderVals() {
+    const remember = this.state.remember;
+    return {
+      email: this.state.email,
+      password: this.state.password,
+      setEmail: (e) => this.setState({ email: e.target.value }),
+      setPassword: (e) => this.setState({ password: e.target.value }),
+      pwType: this.state.showPw ? "text" : "password",
+      pwLabel: this.state.showPw ? "Hide" : "Show",
+      togglePw: () => this.setState(s => ({ showPw: !s.showPw })),
+      remember,
+      toggleRemember: () => this.setState(s => ({ remember: !s.remember })),
+      rememberBg: remember ? "oklch(0.84 0.19 130)" : "oklch(0.16 0.008 260)",
+      rememberBorder: remember ? "oklch(0.84 0.19 130)" : "oklch(0.34 0.01 260)"
+    };
+  }
+}
+</script>
+</body>
+</html>
