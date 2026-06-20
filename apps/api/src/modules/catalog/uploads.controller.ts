@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BadGatewayException,
   BadRequestException,
   Controller,
   Inject,
+  Logger,
   Param,
   Post,
   UploadedFile,
@@ -34,6 +36,8 @@ interface UploadedImage {
 // caller stores in events.image_url. The object KEY is server-minted (never client-controlled).
 @Controller('orgs/:orgId/uploads')
 export class UploadsController {
+  private readonly log = new Logger(UploadsController.name);
+
   constructor(@Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider) {}
 
   @Post('event-image')
@@ -47,6 +51,15 @@ export class UploadsController {
     const ext = EXT_BY_MIME[file.mimetype];
     if (!ext) throw new BadRequestException('image must be PNG, JPEG, or WebP');
     const key = `events/${orgId}/${randomUUID()}.${ext}`;
-    return this.storage.put({ key, data: file.buffer, contentType: file.mimetype });
+    try {
+      return await this.storage.put({ key, data: file.buffer, contentType: file.mimetype });
+    } catch (err) {
+      // Surface the real storage cause to the server logs (Render) but not to the client.
+      this.log.error(
+        `event-image upload failed (org=${orgId}, key=${key}, ${file.size}B ${file.mimetype})`,
+        err instanceof Error ? err.stack : String(err),
+      );
+      throw new BadGatewayException('could not store the image — check the storage configuration');
+    }
   }
 }
