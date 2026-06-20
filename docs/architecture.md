@@ -299,6 +299,40 @@ still completes their **own** Stripe Connect KYC; admins do **not** bypass `char
 money moves until Stripe clears the account). This keeps the marketplace self-serve by default while
 allowing white-glove onboarding of larger organizers.
 
+### ADR-013: Organizer hierarchy — Company → Organization → Event (accepted, **deferred**)
+
+**Status.** Accepted but **not built in v1.** Recorded now so the data model stays *additive* and we
+don't bake in flat-world assumptions. Current customers run a single organization; we ship flat
+(**Organization → Event**) and add the company layer only when a multi-venue operator needs it.
+
+**Decision.** Support a future **two-level tenancy hierarchy**: a **Company** (parent account, e.g.
+"TAO Group") owns multiple **Organizations** ("groups", e.g. Omnia, Hakkasan), each of which owns its
+own events/orders/inventory/payouts/staff. The **Organization stays the data-tenant** (INV-3
+unchanged); the **Company is a thin access + rollup layer above it — never a second write-scope.** A
+**company-level membership fans out** to grant access across all child orgs (the "admin who sees it
+all"), while employees keep **org-scoped** memberships (an Omnia staffer sees only Omnia).
+
+**Shape when built (kept additive — an expand migration, not a refactor).**
+- New `companies` table + a **nullable** `organizations.company_id` (existing orgs = `null`).
+- **RBAC extends data-only (INV-6):** add a `COMPANY` role scope + a company-admin role; principal
+  resolution expands a company membership into the union of its child orgs' permissions. **No change
+  to per-org authorization** — org endpoints keep checking the same org-scoped permissions.
+- **Data stays org-scoped:** events, orders, inventory, Stripe Connect, `organizer_earnings` all
+  remain per-org (INV-3/INV-4 untouched). The company is an umbrella for **access + consolidated
+  reporting**, not a tenant boundary for data.
+- The **org switcher UI is already forward-compatible** — a company-admin simply sees all child orgs
+  in it; a scoped employee sees only theirs. No UI rework.
+
+**Decide at build time (not now).**
+- **Payouts:** keep **per-org Stripe Connect** (child venues are typically separate legal/bank
+  entities); the company is a **consolidated reporting** umbrella — money still flows per-org.
+- **Config inheritance:** fee/branding could be set at the company level and inherited/overridden
+  per org.
+
+**Rationale.** Keeps INV-3 and the money/inventory invariants intact while making "enterprise"
+multi-venue operators a purely additive feature. The permission model (ADR-007, data-only roles) was
+built for exactly this kind of scope extension.
+
 ---
 
 ## 4. Bounded Contexts (Modules)
@@ -683,11 +717,22 @@ scaffolding:
 - **API contract specifics** — endpoint shapes / DTOs in `packages/contracts`.
 - **Notification providers** — email/SMS vendor (e.g. Resend/SendGrid, Twilio).
 - **Observability & CI/CD** — logging/metrics/tracing stack and deploy pipeline.
+- **Organizer hierarchy (Company → Organization)** — a future parent-account layer for multi-venue
+  operators (e.g. TAO Group → Omnia/Hakkasan). See **ADR-013**: deferred, additive when built (org
+  stays the data-tenant; company is an access/rollup layer). Not in v1 (current customers run a
+  single org).
 
 ---
 
 ## 12. Change Log
 
+- 2026-06-20 — **ADR-013 recorded (planning — no code).** Documented the deferred **Company →
+  Organization → Event** hierarchy for future multi-venue operators (e.g. TAO Group → Omnia/Hakkasan):
+  the Organization stays the data-tenant (INV-3); a Company is an additive access + rollup layer
+  above it, with a `COMPANY` role scope that fans out to child orgs (data-only per INV-6). **Not in
+  v1** — current customers run a single org and we ship flat. Cross-linked in §11. (Part of the
+  Phase-8 organizer Studio work — built the dark dashboard v1 + Tier-1 "Pulse" reporting; this ADR
+  captures the org-hierarchy question that surfaced while reviewing the group switcher.)
 - 2026-06-18 — **Phase 6 slice 7 — DSAR + guarded Connect reset (branch `phase-6-dsar-connect`); Phase 6
   backend COMPLETE.** The final two trust/compliance backend slices (ADR-012):
   - **Guarded "reset Connect account"** — `POST /admin/orgs/:orgId/connect/reset` (`connect:reset`,
