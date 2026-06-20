@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
 import { RequirePermissions } from '../identity/require-permissions.decorator';
 import { PERMISSIONS } from '../identity/permissions';
 import { OrderReportingService } from './reporting.service';
@@ -13,6 +13,14 @@ export class ReportController {
   @RequirePermissions(PERMISSIONS.ORDER_VIEW)
   listOrders(@Param('orgId') orgId: string, @Query('eventId') eventId?: string) {
     return this.reporting.listOrders(orgId, { eventId });
+  }
+
+  @Get('orders/:orderId')
+  @RequirePermissions(PERMISSIONS.ORDER_VIEW)
+  async orderDetail(@Param('orgId') orgId: string, @Param('orderId') orderId: string) {
+    const detail = await this.reporting.getOrderDetail(orgId, orderId);
+    if (!detail) throw new NotFoundException('order not found');
+    return detail;
   }
 
   @Get('reports/sales')

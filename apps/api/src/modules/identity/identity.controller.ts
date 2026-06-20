@@ -17,6 +17,7 @@ import {
   createOrganizationWithOwner,
   getProfile,
   getPublicOrganizationsByIds,
+  listOrgMembers,
   updateProfile,
 } from './org.service';
 import { RequirePermissions } from './require-permissions.decorator';
@@ -86,5 +87,13 @@ export class IdentityController {
   @RequirePermissions(PERMISSIONS.ORDER_VIEW)
   orgDashboard(@Param('orgId') orgId: string) {
     return { orgId, ok: true };
+  }
+
+  // Accepted team members of an org (the Studio Team panel pairs this with pending invitations).
+  // org-scoped; gated on org:manage_members like the invitations endpoints.
+  @Get('orgs/:orgId/members')
+  @RequirePermissions(PERMISSIONS.ORG_MANAGE_MEMBERS)
+  members(@Param('orgId') orgId: string) {
+    return listOrgMembers(this.db, orgId);
   }
 }

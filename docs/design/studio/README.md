@@ -1,9 +1,28 @@
 # Organizer "Studio" dashboard — plan & source of truth
 
-> **Resume anchor for Phase 8 (organizer dashboard).** The buyer surface + organizer sign-in are
-> built and merged; the dashboard *pages* are NOT yet built (they're still the old light legacy UI).
-> This doc holds the IA, the backend capability inventory, the build order, and the mockups so a
-> new session can pick up without re-exploring. Last updated 2026-06-19.
+> **Resume anchor for Phase 8 (organizer dashboard).** ✅ **v1 BUILT** (branch `design-refresh`,
+> uncommitted, awaiting review) — the dark Studio shell + all 9 sections + 5 backend adds. Verified
+> by API tests (142) + import-lint + web typecheck + `next build`; NOT yet browser-clicked (needs a
+> live API + signed-in org). The IA / backend inventory / mockups below are the design source. Last
+> updated 2026-06-19.
+
+## v1 build — what shipped (this pass)
+Dark Studio at `apps/web/src/app/(studio)/dashboard/` (replaces the deleted legacy light dashboard;
+`/dashboard` now served by the (studio) group). Shell = persistent `StudioSidebar` (org switcher +
+nav, in `[orgId]/layout.tsx`) + per-page `Topbar`. Sections: **Overview** (KPIs + Connect banner +
+recent orders), **Events** (Live/Draft/Past tabs + sold/capacity + create modal), **Event detail**
+(sub-tabs Sales/Details/Tickets/Entry — inventory ledger, order drawer w/ partial refund, editor,
+scan-link), **Orders & support** (filterable list + order drawer), **Reporting** (full breakdown +
+sales-tax + CSV export), **Payouts** (Connect + history), **Team** (members + invites), **Settings**
+(org identity read-only + deep links), and disabled **Promos**/**Analytics** v2 slots. Components in
+`(studio)/dashboard/_components/`.
+- **Backend adds (this pass):** `catalog.listEventSummaries` + inventory on `getEventDetail`
+  (`GET /orgs/:id/events/summary`); `reporting.getOrderDetail` (`GET /orgs/:id/orders/:orderId`);
+  `org.service.listOrgMembers` (`GET /orgs/:id/members`). Tests in
+  `apps/api/src/modules/catalog/studio-additions.test.ts`. HR-2 respected (order-detail line items
+  carry qty/price only — ticket-type names live in catalog; name enrichment is a later seam call).
+- **Deferred (clearly marked in-UI):** organizer resend-confirmation, editable org settings/branding
+  (no GET/PATCH endpoint yet), promo CRUD, analytics dashboards.
 
 ## Direction
 **Dark Studio**, distinct from the light attendee site, same **lime** brand accent — so the two
