@@ -37,12 +37,29 @@ if ! gcloud iam service-accounts describe "$SA_EMAIL" --project "$PROJECT" >/dev
   gcloud iam service-accounts create "$SA_NAME" --project "$PROJECT" \
     --display-name "Increment image storage"
 fi
-gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" \
-  --project "$PROJECT" --member="serviceAccount:$SA_EMAIL" --role=roles/storage.objectAdmin
 
-# 3) Key for Render. SECRET — upload to Render, then delete the local copy.
-gcloud iam service-accounts keys create "$KEY_FILE" \
-  --project "$PROJECT" --iam-account "$SA_EMAIL"
+# A freshly-created SA takes a few seconds to propagate into IAM — retry the grant so this isn't
+# a race ("service account does not exist" right after creating it).
+echo "  granting object-admin on the bucket (retrying for IAM propagation)…"
+granted=""
+for i in $(seq 1 12); do
+  if gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --project "$PROJECT" \
+       --member="serviceAccount:$SA_EMAIL" --role=roles/storage.objectAdmin >/dev/null 2>&1; then
+    granted="yes"; echo "  ✓ granted"; break
+  fi
+  echo "  …SA not visible yet (attempt $i/12) — waiting 8s"; sleep 8
+done
+if [ -z "$granted" ]; then
+  echo "  ✗ grant still failing after retries — wait a minute and re-run this script."; exit 1
+fi
+
+# 3) Key for Render. SECRET — upload to Render, then delete the local copy. Guarded so re-runs
+# don't pile up extra keys.
+if [ -f "$KEY_FILE" ]; then
+  echo "  $KEY_FILE already exists — leaving it (delete it and re-run to mint a fresh key)."
+else
+  gcloud iam service-accounts keys create "$KEY_FILE" --project "$PROJECT" --iam-account "$SA_EMAIL"
+fi
 
 cat <<EOF
 
