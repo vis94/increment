@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
-import { orders } from '../../db/schema/ordering';
+import { orderItems, orders } from '../../db/schema/ordering';
 import { findUserByEmail, getUsersByIds } from '../identity/org.service';
 import { RefundService } from '../settlement/refund.service';
 
@@ -34,6 +34,31 @@ export interface OrderRow {
   refundable: boolean;
   buyerEmail: string | null;
   createdAt: string | null;
+}
+
+// One order's full money breakdown + line items for the organizer order-detail drawer (org-scoped).
+export interface OrderDetailItem {
+  id: string;
+  qty: number;
+  unitPriceCents: number;
+  taxCents: number;
+}
+
+export interface OrderDetail {
+  id: string;
+  eventId: string;
+  buyerEmail: string | null;
+  status: string;
+  currency: string;
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  feeCents: number;
+  amountCents: number;
+  refundedCents: number;
+  refundable: boolean;
+  createdAt: string | null;
+  items: OrderDetailItem[];
 }
 
 // Cross-tenant order view for the support surface (carries organizationId so support knows which
@@ -100,6 +125,44 @@ export class OrderReportingService {
       totalChargedCents,
       refundedCents,
       netCollectedCents: totalChargedCents - refundedCents,
+    };
+  }
+
+  // One order's full money breakdown + line items, org-scoped (INV-3 — 404 if it isn't this org's
+  // order). Powers the organizer order-detail drawer. Line items carry qty/unit/tax only: the
+  // ticket-type NAME lives in catalog and ordering must not read another module's tables (HR-2),
+  // so the UI labels lines positionally; name enrichment via the catalog seam is a later follow-up.
+  async getOrderDetail(orgId: string, orderId: string): Promise<OrderDetail | null> {
+    const [row] = await this.db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.organizationId, orgId)))
+      .limit(1);
+    if (!row) return null;
+
+    const items = await this.db
+      .select({ id: orderItems.id, qty: orderItems.qty, unitPriceCents: orderItems.unitPriceCents, taxCents: orderItems.taxCents })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId));
+
+    const refundMap = await this.settlementRefunds.refundedTotalsForOrders([row.id]);
+    const email = (await getUsersByIds(this.db, [row.buyerId]))[0]?.email ?? null;
+
+    return {
+      id: row.id,
+      eventId: row.eventId,
+      buyerEmail: email,
+      status: row.status,
+      currency: row.currency,
+      subtotalCents: row.subtotalCents,
+      discountCents: row.discountCents,
+      taxCents: row.taxCents,
+      feeCents: row.feeCents,
+      amountCents: row.amountCents,
+      refundedCents: refundMap[row.id] ?? 0,
+      refundable: row.status === 'PAID' || row.status === 'PARTIALLY_REFUNDED',
+      createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
+      items: items.map((it) => ({ id: it.id, qty: it.qty, unitPriceCents: it.unitPriceCents, taxCents: it.taxCents })),
     };
   }
 

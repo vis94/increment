@@ -26,6 +26,14 @@ export class CatalogController {
     return this.catalog.listEvents(orgId);
   }
 
+  // Per-event sold/capacity rollup for the Events table. Declared BEFORE @Get(':eventId') so the
+  // literal path wins over the param route.
+  @Get('summary')
+  @RequirePermissions(PERMISSIONS.EVENT_VIEW)
+  summaries(@Param('orgId') orgId: string) {
+    return this.catalog.listEventSummaries(orgId);
+  }
+
   @Post()
   @RequirePermissions(PERMISSIONS.EVENT_CREATE)
   create(@Param('orgId') orgId: string, @Body() body: CreateEventDto) {

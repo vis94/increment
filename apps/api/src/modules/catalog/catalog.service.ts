@@ -251,17 +251,83 @@ export class CatalogService implements CatalogProvider {
     return this.db.select().from(events).where(eq(events.organizationId, orgId));
   }
 
+  // Per-event inventory rollup for the organizer Events table: authored capacity (Σ quantityTotal)
+  // plus live sold/held from ticket_inventory (seeded at publish — drafts have none yet, so they
+  // report sold/held 0). Org-scoped (INV-3). `available` is derived (total − sold − held), per the
+  // ticket_inventory contract — never stored.
+  async listEventSummaries(
+    orgId: string,
+  ): Promise<{ eventId: string; capacity: number; sold: number; held: number; available: number }[]> {
+    const evs = await this.db
+      .select({ id: events.id })
+      .from(events)
+      .where(eq(events.organizationId, orgId));
+    if (evs.length === 0) return [];
+
+    const tts = await this.db
+      .select({ id: ticketTypes.id, eventId: ticketTypes.eventId, quantityTotal: ticketTypes.quantityTotal })
+      .from(ticketTypes)
+      .where(inArray(ticketTypes.eventId, evs.map((e) => e.id)));
+
+    const invRows = tts.length
+      ? await this.db
+          .select()
+          .from(ticketInventory)
+          .where(inArray(ticketInventory.ticketTypeId, tts.map((t) => t.id)))
+      : [];
+    const invByType = new Map(invRows.map((r) => [r.ticketTypeId, r]));
+
+    const agg = new Map(evs.map((e) => [e.id, { capacity: 0, sold: 0, held: 0 }]));
+    for (const t of tts) {
+      const a = agg.get(t.eventId)!;
+      a.capacity += t.quantityTotal;
+      const inv = invByType.get(t.id);
+      if (inv) {
+        a.sold += inv.sold;
+        a.held += inv.held;
+      }
+    }
+
+    return evs.map((e) => {
+      const a = agg.get(e.id)!;
+      return { eventId: e.id, capacity: a.capacity, sold: a.sold, held: a.held, available: a.capacity - a.sold - a.held };
+    });
+  }
+
   // Event + its ticket types, scoped to the owning org. 404 if it isn't this org's event (INV-3).
+  // Each ticket type carries its live inventory (sold/held/available) for the organizer ledger; a
+  // draft type with no seeded inventory reports its authored capacity with sold/held 0.
   async getEventDetail(
     orgId: string,
     eventId: string,
-  ): Promise<{ event: CatalogEvent; ticketTypes: CatalogTicketType[] }> {
+  ): Promise<{
+    event: CatalogEvent;
+    ticketTypes: (CatalogTicketType & {
+      inventory: { total: number; sold: number; held: number; available: number };
+    })[];
+  }> {
     const event = await this.loadOwnedEvent(this.db, orgId, eventId);
     const types = await this.db
       .select()
       .from(ticketTypes)
       .where(eq(ticketTypes.eventId, eventId));
-    return { event, ticketTypes: types };
+
+    const invRows = types.length
+      ? await this.db
+          .select()
+          .from(ticketInventory)
+          .where(inArray(ticketInventory.ticketTypeId, types.map((t) => t.id)))
+      : [];
+    const invByType = new Map(invRows.map((r) => [r.ticketTypeId, r]));
+
+    const enriched = types.map((t) => {
+      const inv = invByType.get(t.id);
+      const total = inv?.total ?? t.quantityTotal;
+      const sold = inv?.sold ?? 0;
+      const held = inv?.held ?? 0;
+      return { ...t, inventory: { total, sold, held, available: total - sold - held } };
+    });
+    return { event, ticketTypes: enriched };
   }
 
   // ── Venues (org-scoped authoring; reused across an org's events) ─────────────

@@ -238,6 +238,40 @@ export async function getUsersByIds(db: AnyDb, ids: string[]): Promise<{ id: str
   return db.select({ id: users.id, email: users.email }).from(users).where(inArray(users.id, ids));
 }
 
+// Accepted team members of an org (the counterpart to listInvitations, which only shows PENDING
+// invites). Org-scoped (INV-3); the controller gates it on org:manage_members. Returns the role
+// KEY so the UI labels it without leaking permission internals (INV-6).
+export interface OrgMember {
+  userId: string;
+  email: string;
+  name: string | null;
+  roleKey: string;
+  joinedAt: string | null;
+}
+
+export async function listOrgMembers(db: AnyDb, orgId: string): Promise<OrgMember[]> {
+  const rows = await db
+    .select({
+      userId: organizationMemberships.userId,
+      email: users.email,
+      name: users.name,
+      roleKey: roles.key,
+      joinedAt: organizationMemberships.createdAt,
+    })
+    .from(organizationMemberships)
+    .innerJoin(users, eq(users.id, organizationMemberships.userId))
+    .innerJoin(roles, eq(roles.id, organizationMemberships.roleId))
+    .where(eq(organizationMemberships.organizationId, orgId));
+
+  return rows.map((r) => ({
+    userId: r.userId,
+    email: r.email,
+    name: r.name,
+    roleKey: r.roleKey,
+    joinedAt: r.joinedAt ? new Date(r.joinedAt).toISOString() : null,
+  }));
+}
+
 // Identity read seam for the support surface (HR-2). Person-level reads (PII) — gated by a support
 // permission at the controller and audit-logged by the caller.
 export interface SupportUser {
