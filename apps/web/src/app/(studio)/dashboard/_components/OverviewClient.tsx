@@ -15,7 +15,28 @@ import {
   StatCard,
   StudioButton,
 } from './studio-ui';
-import type { ConnectStatus, OrderRow, SalesReport, EventSummary } from './api-types';
+import { RevenueChart } from './charts';
+import type { ConnectStatus, OrderRow, SalesReport, EventSummary, SalesTimePoint } from './api-types';
+
+// Period-over-period delta from a 60-day series: sum of the last 30 days vs the prior 30.
+function deltaPct(series: SalesTimePoint[], key: 'grossCents' | 'tickets'): number | null {
+  if (series.length < 2) return null;
+  const half = Math.floor(series.length / 2);
+  const prev = series.slice(0, half).reduce((a, p) => a + p[key], 0);
+  const curr = series.slice(half).reduce((a, p) => a + p[key], 0);
+  if (prev === 0) return curr > 0 ? 100 : null;
+  return Math.round(((curr - prev) / prev) * 100);
+}
+
+function DeltaHint({ pct, fallback }: { pct: number | null; fallback: string }) {
+  if (pct === null) return <>{fallback}</>;
+  const up = pct >= 0;
+  return (
+    <span className={up ? 'text-primary' : 'text-destructive'}>
+      {up ? '▲' : '▼'} {Math.abs(pct)}% vs prev 30d
+    </span>
+  );
+}
 
 export function OverviewClient({ orgId }: { orgId: string }) {
   const api = useApi();
@@ -23,6 +44,7 @@ export function OverviewClient({ orgId }: { orgId: string }) {
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
   const [connect, setConnect] = useState<ConnectStatus | null>(null);
   const [summaries, setSummaries] = useState<EventSummary[]>([]);
+  const [series, setSeries] = useState<SalesTimePoint[] | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -30,6 +52,7 @@ export function OverviewClient({ orgId }: { orgId: string }) {
     api<OrderRow[]>('GET', `/orgs/${orgId}/orders`).then(setOrders).catch(() => {});
     api<ConnectStatus>('GET', `/orgs/${orgId}/connect/status`).then(setConnect).catch(() => {});
     api<EventSummary[]>('GET', `/orgs/${orgId}/events/summary`).then(setSummaries).catch(() => {});
+    api<SalesTimePoint[]>('GET', `/orgs/${orgId}/reports/timeseries?days=60`).then(setSeries).catch(() => {});
   }, [api, orgId]);
 
   useEffect(() => {
@@ -51,6 +74,9 @@ export function OverviewClient({ orgId }: { orgId: string }) {
   }
 
   const ticketsSold = summaries.reduce((a, s) => a + s.sold, 0);
+  const last30 = series ? series.slice(Math.floor(series.length / 2)) : [];
+  const grossDelta = series ? deltaPct(series, 'grossCents') : null;
+  const ticketsDelta = series ? deltaPct(series, 'tickets') : null;
 
   return (
     <>
@@ -71,9 +97,13 @@ export function OverviewClient({ orgId }: { orgId: string }) {
         <StatCard
           label="Gross sales"
           value={report ? formatCents(report.grossSalesCents) : '—'}
-          hint="face value sold"
+          hint={<DeltaHint pct={grossDelta} fallback="face value sold" />}
         />
-        <StatCard label="Tickets sold" value={ticketsSold.toLocaleString()} hint="across all events" />
+        <StatCard
+          label="Tickets sold"
+          value={ticketsSold.toLocaleString()}
+          hint={<DeltaHint pct={ticketsDelta} fallback="across all events" />}
+        />
         <StatCard
           label="Net to you"
           value={report ? formatCents(report.netCollectedCents) : '—'}
@@ -88,29 +118,14 @@ export function OverviewClient({ orgId }: { orgId: string }) {
 
       <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
         <Panel>
-          <PanelHeader
-            title={
-              <span className="flex items-center gap-2">
-                Revenue
-                <span className="rounded-[5px] border border-primary/40 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-[0.08em] text-primary">
-                  Planned analytics
-                </span>
-              </span>
-            }
-          />
-          <div className="flex h-[150px] items-end gap-2">
-            {[38, 52, 44, 61, 55, 84, 70, 78, 92, 66, 72, 58].map((h, i) => (
-              <div
-                key={i}
-                className="flex-1 rounded-t bg-secondary"
-                style={{ height: `${h}%`, opacity: 0.5 }}
-              />
-            ))}
-          </div>
-          <p className="mt-3 font-mono text-[11px] text-text-dim">
-            Daily gross — the time-series chart lands in v2 (funnel + revenue data is already being
-            collected).
-          </p>
+          <PanelHeader title="Revenue" action={<Eyebrow>Last 30 days · daily gross</Eyebrow>} />
+          {!series ? (
+            <Loading />
+          ) : last30.some((p) => p.grossCents > 0) ? (
+            <RevenueChart data={last30} />
+          ) : (
+            <Empty>No sales in the last 30 days yet.</Empty>
+          )}
         </Panel>
 
         <Panel>

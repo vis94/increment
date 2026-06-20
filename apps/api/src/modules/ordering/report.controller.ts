@@ -28,4 +28,25 @@ export class ReportController {
   sales(@Param('orgId') orgId: string, @Query('eventId') eventId?: string) {
     return this.reporting.salesReport(orgId, { eventId });
   }
+
+  // Tier-1 "Pulse" reporting: daily sales time-series + per-ticket-type sales (for charts).
+  @Get('reports/timeseries')
+  @RequirePermissions(PERMISSIONS.ORDER_VIEW)
+  timeseries(
+    @Param('orgId') orgId: string,
+    @Query('eventId') eventId?: string,
+    @Query('days') days?: string,
+  ) {
+    const parsed = days ? Number.parseInt(days, 10) : undefined;
+    return this.reporting.getTimeSeries(orgId, {
+      eventId,
+      days: Number.isFinite(parsed) ? parsed : undefined,
+    });
+  }
+
+  @Get('reports/ticket-type-sales')
+  @RequirePermissions(PERMISSIONS.ORDER_VIEW)
+  ticketTypeSales(@Param('orgId') orgId: string, @Query('eventId') eventId?: string) {
+    return this.reporting.getTicketTypeSales(orgId, { eventId });
+  }
 }

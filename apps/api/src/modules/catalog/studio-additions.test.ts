@@ -111,6 +111,41 @@ test('getOrderDetail returns the money breakdown + items, org-scoped (INV-3)', a
   assert.equal(await reporting.getOrderDetail(ctx.otherOrgId, order.orderId), null);
 });
 
+test('getTimeSeries zero-fills the window and buckets today’s sales (Tier-1 Pulse)', async () => {
+  const { db } = await createTestDb();
+  const ctx = await seed(db);
+  await paidOrder(db, { eventId: ctx.eventId, ttId: ctx.gaId, userId: ctx.userId }, 2, 'ts1');
+
+  const reporting = reportingSvc(db);
+  const series = await reporting.getTimeSeries(ctx.orgId, { days: 7 });
+  assert.equal(series.length, 7); // continuous, zero-filled
+  const today = series[series.length - 1];
+  assert.equal(today.orders, 1);
+  assert.equal(today.tickets, 2);
+  assert.equal(today.grossCents, 10000); // 2 × $50
+  // Earlier days are empty.
+  assert.equal(series[0].orders, 0);
+  // Another org's series is all zeros.
+  const other = await reporting.getTimeSeries(ctx.otherOrgId, { days: 7 });
+  assert.equal(other.reduce((a, p) => a + p.orders, 0), 0);
+});
+
+test('getTicketTypeSales aggregates sold qty + gross per ticket type', async () => {
+  const { db } = await createTestDb();
+  const ctx = await seed(db);
+  await paidOrder(db, { eventId: ctx.eventId, ttId: ctx.gaId, userId: ctx.userId }, 3, 'tts-ga');
+  await paidOrder(db, { eventId: ctx.eventId, ttId: ctx.vipId, userId: ctx.userId }, 2, 'tts-vip');
+
+  const reporting = reportingSvc(db);
+  const rows = await reporting.getTicketTypeSales(ctx.orgId, { eventId: ctx.eventId });
+  const ga = rows.find((r) => r.ticketTypeId === ctx.gaId)!;
+  const vip = rows.find((r) => r.ticketTypeId === ctx.vipId)!;
+  assert.equal(ga.soldQty, 3);
+  assert.equal(ga.grossCents, 15000); // 3 × $50
+  assert.equal(vip.soldQty, 2);
+  assert.equal(vip.grossCents, 30000); // 2 × $150
+});
+
 test('listOrgMembers returns accepted members with their role key', async () => {
   const { db } = await createTestDb();
   const ctx = await seed(db);

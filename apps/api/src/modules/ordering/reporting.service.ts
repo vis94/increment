@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { orderItems, orders } from '../../db/schema/ordering';
@@ -59,6 +59,23 @@ export interface OrderDetail {
   refundable: boolean;
   createdAt: string | null;
   items: OrderDetailItem[];
+}
+
+// One day of the sales time-series (Tier-1 "Pulse" reporting). Buckets are UTC days; gross is face
+// value (Σ subtotal). Empty days are filled with zeros so the chart has a continuous x-axis.
+export interface SalesTimePoint {
+  date: string; // YYYY-MM-DD (UTC)
+  grossCents: number;
+  orders: number;
+  tickets: number;
+}
+
+// Per-ticket-type sold qty + gross (ordering-owned: order_items). The web joins the NAME + capacity
+// from the event detail it already loads (HR-2: ticket-type names live in catalog, not here).
+export interface TicketTypeSales {
+  ticketTypeId: string;
+  soldQty: number;
+  grossCents: number;
 }
 
 // Cross-tenant order view for the support surface (carries organizationId so support knows which
@@ -195,6 +212,73 @@ export class OrderReportingService {
       buyerEmail: emailById.get(r.buyerId) ?? null,
       createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : null,
     }));
+  }
+
+  // Daily sales time-series over the last `days` (default 30, capped 365). Org-scoped, optional
+  // per-event. Bucketing is done in JS (org-scale data; avoids SQL-dialect date_trunc differences
+  // between server Postgres and PGlite). Empty days are zero-filled for a continuous chart.
+  async getTimeSeries(
+    orgId: string,
+    opts: { eventId?: string; days?: number } = {},
+  ): Promise<SalesTimePoint[]> {
+    const days = Math.min(Math.max(opts.days ?? 30, 1), 365);
+    const start = new Date(Date.now() - (days - 1) * 86_400_000);
+    start.setUTCHours(0, 0, 0, 0);
+
+    const rows = await this.db
+      .select({ id: orders.id, subtotalCents: orders.subtotalCents, createdAt: orders.createdAt })
+      .from(orders)
+      .where(and(this.scope(orgId, opts.eventId)!, gte(orders.createdAt, start)));
+
+    const qtyByOrder = new Map<string, number>();
+    if (rows.length) {
+      const items = await this.db
+        .select({ orderId: orderItems.orderId, qty: orderItems.qty })
+        .from(orderItems)
+        .where(inArray(orderItems.orderId, rows.map((r) => r.id)));
+      for (const it of items) qtyByOrder.set(it.orderId, (qtyByOrder.get(it.orderId) ?? 0) + it.qty);
+    }
+
+    // Seed every day in the window with zeros, then accumulate.
+    const bucket = new Map<string, SalesTimePoint>();
+    for (let i = 0; i < days; i++) {
+      const d = new Date(start.getTime() + i * 86_400_000);
+      const key = d.toISOString().slice(0, 10);
+      bucket.set(key, { date: key, grossCents: 0, orders: 0, tickets: 0 });
+    }
+    for (const r of rows) {
+      if (!r.createdAt) continue;
+      const key = new Date(r.createdAt).toISOString().slice(0, 10);
+      const p = bucket.get(key);
+      if (!p) continue; // outside the window (shouldn't happen given the gte filter)
+      p.grossCents += r.subtotalCents;
+      p.orders += 1;
+      p.tickets += qtyByOrder.get(r.id) ?? 0;
+    }
+    return [...bucket.values()];
+  }
+
+  // Sold qty + gross per ticket type for one event (Σ over order_items of sold orders). Org-scoped.
+  async getTicketTypeSales(orgId: string, opts: { eventId?: string } = {}): Promise<TicketTypeSales[]> {
+    const orderRows = await this.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(this.scope(orgId, opts.eventId));
+    if (orderRows.length === 0) return [];
+
+    const items = await this.db
+      .select({ ticketTypeId: orderItems.ticketTypeId, qty: orderItems.qty, unitPriceCents: orderItems.unitPriceCents })
+      .from(orderItems)
+      .where(inArray(orderItems.orderId, orderRows.map((r) => r.id)));
+
+    const byType = new Map<string, TicketTypeSales>();
+    for (const it of items) {
+      const t = byType.get(it.ticketTypeId) ?? { ticketTypeId: it.ticketTypeId, soldQty: 0, grossCents: 0 };
+      t.soldQty += it.qty;
+      t.grossCents += it.qty * it.unitPriceCents;
+      byType.set(it.ticketTypeId, t);
+    }
+    return [...byType.values()];
   }
 
   // ── Support surface (Phase 6, cross-tenant) ────────────────────────────────────────────────

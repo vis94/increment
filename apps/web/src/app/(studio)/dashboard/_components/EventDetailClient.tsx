@@ -16,7 +16,8 @@ import {
 } from '@/lib/types';
 import { PageBody, Topbar } from './StudioShell';
 import { OrderDrawer } from './OrderDrawer';
-import type { OrderRow, SalesReport, TicketTypeInventory } from './api-types';
+import { RevenueChart, SellThroughChart } from './charts';
+import type { OrderRow, SalesReport, SalesTimePoint, TicketTypeInventory } from './api-types';
 import {
   CapacityBar,
   Empty,
@@ -241,17 +242,23 @@ function SalesTab({
   const api = useApi();
   const [report, setReport] = useState<SalesReport | null>(null);
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
+  const [series, setSeries] = useState<SalesTimePoint[] | null>(null);
   const [openOrder, setOpenOrder] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api<SalesReport>('GET', `/orgs/${orgId}/reports/sales?eventId=${eventId}`).then(setReport).catch(() => {});
     api<OrderRow[]>('GET', `/orgs/${orgId}/orders?eventId=${eventId}`).then(setOrders).catch(() => {});
+    api<SalesTimePoint[]>('GET', `/orgs/${orgId}/reports/timeseries?eventId=${eventId}&days=30`)
+      .then(setSeries)
+      .catch(() => {});
   }, [api, orgId, eventId]);
   useEffect(() => {
     load();
   }, [load]);
 
   const sold = detail.ticketTypes.reduce((a, t) => a + t.inventory.sold, 0);
+  const capacity = detail.ticketTypes.reduce((a, t) => a + t.inventory.total, 0);
+  const hasSales = !!series?.some((p) => p.grossCents > 0);
 
   return (
     <div className="flex flex-col gap-4">
@@ -261,6 +268,26 @@ function SalesTab({
         <StatCard label="Net collected" value={report ? formatCents(report.netCollectedCents) : '—'} />
         <StatCard label="Refunded" value={report ? formatCents(report.refundedCents) : '—'} />
       </div>
+
+      {hasSales && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Panel>
+            <PanelHeader title="Revenue" action={<span className="font-mono text-[10px] uppercase tracking-[0.08em] text-text-dim">Last 30 days</span>} />
+            <RevenueChart data={series!} />
+          </Panel>
+          <Panel>
+            <PanelHeader
+              title="Sell-through pace"
+              action={
+                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-text-dim">
+                  {sold}/{capacity} sold
+                </span>
+              }
+            />
+            <SellThroughChart data={series!} capacity={capacity} />
+          </Panel>
+        </div>
+      )}
 
       <Ledger types={detail.ticketTypes} />
 

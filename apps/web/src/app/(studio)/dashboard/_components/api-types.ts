@@ -77,6 +77,19 @@ export interface TicketTypeInventory {
   available: number;
 }
 
+export interface SalesTimePoint {
+  date: string; // YYYY-MM-DD (UTC)
+  grossCents: number;
+  orders: number;
+  tickets: number;
+}
+
+export interface TicketTypeSales {
+  ticketTypeId: string;
+  soldQty: number;
+  grossCents: number;
+}
+
 export interface OrgMember {
   userId: string;
   email: string;
