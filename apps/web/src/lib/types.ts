@@ -113,11 +113,23 @@ export interface MyTicket {
   qrDataUrl: string | null;
 }
 
+export type Gender = 'FEMALE' | 'MALE' | 'NONBINARY' | 'OTHER' | 'PREFER_NOT_TO_SAY';
+
+export const GENDER_OPTIONS: { value: Gender; label: string }[] = [
+  { value: 'FEMALE', label: 'Female' },
+  { value: 'MALE', label: 'Male' },
+  { value: 'NONBINARY', label: 'Non-binary' },
+  { value: 'OTHER', label: 'Other' },
+  { value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say' },
+];
+
 export interface UserProfile {
   userId: string;
   email: string;
   name: string | null;
   phone: string | null;
+  dateOfBirth: string | null; // YYYY-MM-DD
+  gender: Gender | null;
   marketingConsent: boolean;
 }
 

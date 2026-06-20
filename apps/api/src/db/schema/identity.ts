@@ -4,13 +4,14 @@ import {
   text,
   integer,
   boolean,
+  date,
   timestamp,
   uniqueIndex,
   index,
   primaryKey,
 } from 'drizzle-orm/pg-core';
 import { timestamps } from './_helpers';
-import { userStatus, roleScope, invitationStatus } from './enums';
+import { userStatus, roleScope, invitationStatus, gender } from './enums';
 
 // ─── Identity & Orgs context (§4.1, §4.2) ───────────────────────────────────
 // Tenancy + authorization live here. Clerk handles authN only (ADR-008); this is
@@ -28,6 +29,11 @@ export const users = pgTable(
     status: userStatus('status').notNull().default('GUEST'),
     name: text('name'),
     phone: text('phone'), // E.164; SMS, day-of contact, fraud signal
+    // Attendee demographics (self-reported, captured at signup; NULL ⇒ not yet provided). Used for
+    // event-attendance analytics + targeted marketing. DOB (not age) so age-at-event is exact and
+    // never goes stale; it also enables age-gating for 21+/18+ events.
+    dateOfBirth: date('date_of_birth'),
+    gender: gender('gender'),
     // Marketing consent (CAN-SPAM / GDPR). Transactional mail (tickets/receipts) does NOT depend
     // on this; only promotional sends do. consentAt records when consent was captured/changed.
     marketingConsent: boolean('marketing_consent').notNull().default(false),

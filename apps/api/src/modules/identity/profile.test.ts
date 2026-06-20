@@ -31,6 +31,33 @@ test('profile read/update — name + account-level marketing consent (with times
   assert.equal(nameOnly.marketingConsent, true);
 });
 
+test('profile demographics — DOB + gender captured, validated, and round-tripped', async () => {
+  const { db } = await createTestDb();
+  const [u] = await db
+    .insert(users)
+    .values({ email: 'demo@example.com', status: 'REGISTERED' })
+    .returning({ id: users.id });
+
+  // Not provided at first.
+  const before = await getProfile(db, u.id);
+  assert.equal(before?.dateOfBirth, null);
+  assert.equal(before?.gender, null);
+
+  const updated = await updateProfile(db, u.id, { dateOfBirth: '1996-04-12', gender: 'FEMALE' });
+  assert.equal(updated.dateOfBirth, '1996-04-12');
+  assert.equal(updated.gender, 'FEMALE');
+
+  // Invalid values are rejected (server-side validation).
+  await assert.rejects(() => updateProfile(db, u.id, { gender: 'martian' }), /invalid gender/i);
+  await assert.rejects(() => updateProfile(db, u.id, { dateOfBirth: '2099-01-01' }), /future/i);
+  await assert.rejects(() => updateProfile(db, u.id, { dateOfBirth: 'not-a-date' }), /YYYY-MM-DD/i);
+
+  // PREFER_NOT_TO_SAY is a real stored value (distinct from null); DOB can be cleared.
+  const declined = await updateProfile(db, u.id, { gender: 'PREFER_NOT_TO_SAY', dateOfBirth: null });
+  assert.equal(declined.gender, 'PREFER_NOT_TO_SAY');
+  assert.equal(declined.dateOfBirth, null);
+});
+
 test('updateProfile throws for an unknown user', async () => {
   const { db } = await createTestDb();
   await assert.rejects(

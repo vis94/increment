@@ -313,6 +313,8 @@ export async function anonymizeUser(db: AnyDb, userId: string): Promise<boolean>
       email: `anonymized+${userId}@deleted.invalid`,
       name: null,
       phone: null,
+      dateOfBirth: null,
+      gender: null,
       externalAuthId: null,
       marketingConsent: false,
       anonymizedAt: new Date(),
@@ -327,29 +329,72 @@ export async function anonymizeUser(db: AnyDb, userId: string): Promise<boolean>
 // The registered attendee's own profile + marketing preference. The global marketingConsent flag
 // here is the account-level preference (consent at signup/profile, deferred to Phase 6); per-org
 // marketing consent (HR-9) is the separate append-only log captured by the post-purchase nudge.
+export const GENDERS = ['FEMALE', 'MALE', 'NONBINARY', 'OTHER', 'PREFER_NOT_TO_SAY'] as const;
+export type Gender = (typeof GENDERS)[number];
+
 export interface UserProfile {
   userId: string;
   email: string;
   name: string | null;
   phone: string | null;
+  dateOfBirth: string | null; // YYYY-MM-DD
+  gender: Gender | null;
   marketingConsent: boolean;
 }
 
 export async function getProfile(db: AnyDb, userId: string): Promise<UserProfile | null> {
   const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   return u
-    ? { userId: u.id, email: u.email, name: u.name, phone: u.phone, marketingConsent: u.marketingConsent }
+    ? {
+        userId: u.id,
+        email: u.email,
+        name: u.name,
+        phone: u.phone,
+        dateOfBirth: u.dateOfBirth,
+        gender: u.gender,
+        marketingConsent: u.marketingConsent,
+      }
     : null;
+}
+
+// Validate a self-reported date of birth: a real calendar date, not in the future, and within a
+// sane human range (13–120). Returns the normalized YYYY-MM-DD, or throws.
+function normalizeDob(raw: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!m) throw new ValidationError('dateOfBirth must be YYYY-MM-DD');
+  const d = new Date(`${raw}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) throw new ValidationError('dateOfBirth is not a valid date');
+  const now = new Date();
+  if (d.getTime() > now.getTime()) throw new ValidationError('dateOfBirth cannot be in the future');
+  const age = (now.getTime() - d.getTime()) / (365.25 * 24 * 3600 * 1000);
+  if (age > 120) throw new ValidationError('dateOfBirth is out of range');
+  if (age < 13) throw new ValidationError('you must be at least 13 to create an account');
+  return `${m[1]}-${m[2]}-${m[3]}`;
 }
 
 export async function updateProfile(
   db: AnyDb,
   userId: string,
-  patch: { name?: string | null; phone?: string | null; marketingConsent?: boolean },
+  patch: {
+    name?: string | null;
+    phone?: string | null;
+    dateOfBirth?: string | null;
+    gender?: string | null;
+    marketingConsent?: boolean;
+  },
 ): Promise<UserProfile> {
   const set: Record<string, unknown> = {};
   if (patch.name !== undefined) set.name = patch.name;
   if (patch.phone !== undefined) set.phone = patch.phone;
+  if (patch.dateOfBirth !== undefined) {
+    set.dateOfBirth = patch.dateOfBirth ? normalizeDob(patch.dateOfBirth) : null;
+  }
+  if (patch.gender !== undefined) {
+    if (patch.gender !== null && !GENDERS.includes(patch.gender as Gender)) {
+      throw new ValidationError('invalid gender');
+    }
+    set.gender = patch.gender;
+  }
   if (patch.marketingConsent !== undefined) {
     set.marketingConsent = patch.marketingConsent;
     set.marketingConsentAt = new Date();

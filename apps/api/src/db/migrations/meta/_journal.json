@@ -85,6 +85,13 @@
       "when": 1781848114386,
       "tag": "0011_new_franklin_storm",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1781986982974,
+      "tag": "0012_orange_ego",
+      "breakpoints": true
     }
   ]
 }

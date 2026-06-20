@@ -54,16 +54,26 @@ export class IdentityController {
   @Patch('me/profile')
   async updateProfile(
     @Req() req: RequestWithPrincipal,
-    @Body() body: { name?: string | null; phone?: string | null; marketingConsent?: boolean } = {},
+    @Body()
+    body: {
+      name?: string | null;
+      phone?: string | null;
+      dateOfBirth?: string | null;
+      gender?: string | null;
+      marketingConsent?: boolean;
+    } = {},
   ) {
     const p = req.principal;
     if (!p) throw new UnauthorizedException();
     if (body.marketingConsent !== undefined && typeof body.marketingConsent !== 'boolean') {
       throw new BadRequestException('marketingConsent must be a boolean');
     }
+    // updateProfile validates dateOfBirth (real past date, age 13–120) and gender (enum).
     return updateProfile(this.db, p.userId, {
       name: body.name,
       phone: body.phone,
+      dateOfBirth: body.dateOfBirth,
+      gender: body.gender,
       marketingConsent: body.marketingConsent,
     });
   }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useApi } from '@/lib/useApi';
-import type { UserProfile } from '@/lib/types';
+import { GENDER_OPTIONS, type Gender, type UserProfile } from '@/lib/types';
 import { AccountTabs } from '../AccountTabs';
 
 // Attendee profile + marketing preference center (Phase 6, §4.2). The marketing toggle is the
@@ -11,6 +11,8 @@ export function ProfileForm() {
   const api = useApi();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [name, setName] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [gender, setGender] = useState<Gender | ''>('');
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -21,6 +23,8 @@ export function ProfileForm() {
       .then((p) => {
         setProfile(p);
         setName(p.name ?? '');
+        setDateOfBirth(p.dateOfBirth ?? '');
+        setGender(p.gender ?? '');
         setMarketingConsent(p.marketingConsent);
       })
       .catch((e) => setError((e as Error).message));
@@ -31,7 +35,12 @@ export function ProfileForm() {
     setError(null);
     setSaved(false);
     try {
-      const p = await api<UserProfile>('PATCH', '/me/profile', { name, marketingConsent });
+      const p = await api<UserProfile>('PATCH', '/me/profile', {
+        name,
+        dateOfBirth: dateOfBirth || null,
+        gender: gender || null,
+        marketingConsent,
+      });
       setProfile(p);
       setSaved(true);
     } catch (e) {
@@ -57,6 +66,19 @@ export function ProfileForm() {
 
           <label htmlFor="name">Name</label>
           <input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+
+          <label htmlFor="dob">Date of birth</label>
+          <input id="dob" type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} />
+
+          <label htmlFor="gender">Gender</label>
+          <select id="gender" value={gender} onChange={(e) => setGender(e.target.value as Gender | '')}>
+            <option value="">— select —</option>
+            {GENDER_OPTIONS.map((g) => (
+              <option key={g.value} value={g.value}>
+                {g.label}
+              </option>
+            ))}
+          </select>
 
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12 }}>
             <input

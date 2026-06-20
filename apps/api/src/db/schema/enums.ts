@@ -6,6 +6,9 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 // Identity (§4.1, §4.2)
 export const userStatus = pgEnum('user_status', ['GUEST', 'REGISTERED']);
 export const roleScope = pgEnum('role_scope', ['PLATFORM', 'ORG']);
+// Self-reported gender for attendee demographics (collected at signup; used for event analytics +
+// targeted marketing). PREFER_NOT_TO_SAY is a real captured value (distinct from NULL = never asked).
+export const gender = pgEnum('gender', ['FEMALE', 'MALE', 'NONBINARY', 'OTHER', 'PREFER_NOT_TO_SAY']);
 
 // Catalog
 export const eventStatus = pgEnum('event_status', ['DRAFT', 'PUBLISHED', 'CANCELLED', 'COMPLETED']);

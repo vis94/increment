@@ -4,6 +4,7 @@ import { isClerkConfigured } from '@/lib/clerk';
 import { Toaster } from '@/components/ui/sonner';
 import { hanken, jetbrains } from '../fonts';
 import { BuyerFooter, BuyerNav } from './_components/site-chrome';
+import { DemographicsOnboarding } from './_components/DemographicsOnboarding';
 import '../globals.css';
 
 // BUYER surface shell (public marketplace — Discover, event detail later, etc.). The new
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
   description: 'Tickets to events across the country.',
 };
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children, clerkEnabled }: { children: React.ReactNode; clerkEnabled: boolean }) {
   return (
     <html lang="en" className={`${hanken.variable} ${jetbrains.variable}`}>
       <body>
@@ -23,6 +24,8 @@ function Shell({ children }: { children: React.ReactNode }) {
           <div className="flex-1">{children}</div>
           <BuyerFooter />
         </div>
+        {/* Post-signup demographics prompt — needs ClerkProvider (signed-in check), so only when configured. */}
+        {clerkEnabled && <DemographicsOnboarding />}
         <Toaster />
       </body>
     </html>
@@ -30,10 +33,10 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 export default function BuyerLayout({ children }: { children: React.ReactNode }) {
-  if (!isClerkConfigured()) return <Shell>{children}</Shell>;
+  if (!isClerkConfigured()) return <Shell clerkEnabled={false}>{children}</Shell>;
   return (
     <ClerkProvider>
-      <Shell>{children}</Shell>
+      <Shell clerkEnabled>{children}</Shell>
     </ClerkProvider>
   );
 }

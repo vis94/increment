@@ -726,6 +726,18 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-20 — **Attendee demographics captured at signup (migration `0012`).** Refines the Phase-5
+  data-collection plan (which earmarked demographics for the account profile): we now capture them
+  **immediately after account creation** to maximize early, can't-backfill collection for analytics +
+  targeted marketing. New nullable `users.date_of_birth` (DOB, not age — exact age-at-event, never
+  stale, enables 21+/18+ age-gating) + `users.gender` (enum incl. `PREFER_NOT_TO_SAY` as a real
+  captured value). `GET/PATCH /me/profile` extended (DOB validated: real past date, age 13–120; gender
+  validated against the enum); both scrubbed by GDPR erasure (`anonymizeUser`). Web: a skippable
+  post-signup prompt on the **attendee** surface (`DemographicsOnboarding`, Clerk-gated, "skip for now"
+  suppresses for 7 days) + the same fields on the profile preference center. **Attendee-only** (buyers
+  are the event-analytics demographic; organizers excluded). Decisions (user, 2026-06-20): DOB ·
+  skippable-but-prominent · attendees-only. Account-level `marketing_consent` still stamps
+  `marketing_consent_at` (HR-9 provenance); per-org consent remains the separate append-only log.
 - 2026-06-20 — **ADR-013 recorded (planning — no code).** Documented the deferred **Company →
   Organization → Event** hierarchy for future multi-venue operators (e.g. TAO Group → Omnia/Hakkasan):
   the Organization stays the data-tenant (INV-3); a Company is an additive access + rollup layer
