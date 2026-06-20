@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { CalendarDays, DoorOpen, MapPin, ShieldCheck } from 'lucide-react';
 import { apiGet, ApiError } from '@/lib/api';
+import { isClerkConfigured } from '@/lib/clerk';
 import { AGE_RESTRICTION_LABELS, formatEventTime, type EventPage } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { TicketPurchase } from './TicketPurchase';
@@ -145,7 +146,7 @@ export default async function EventPublicPage({
           </div>
 
           <aside className="lg:sticky lg:top-8 lg:self-start">
-            <TicketPurchase event={event} />
+            <TicketPurchase event={event} clerkEnabled={isClerkConfigured()} />
           </aside>
         </div>
       </article>

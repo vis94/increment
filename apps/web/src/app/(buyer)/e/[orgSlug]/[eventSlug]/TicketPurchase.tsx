@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useAuth, useUser } from '@clerk/nextjs';
 import { Minus, Plus } from 'lucide-react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
@@ -13,6 +14,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Money } from '@/components/Money';
+
+type GetToken = () => Promise<string | null>;
 
 // Checkout state machine (§7 from the buyer's seat) — logic identical to the original; only the
 // presentation is themed to the buyer design system:
@@ -29,10 +32,16 @@ interface OrderResult {
   amountCents: number;
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+async function postJson<T>(path: string, body: unknown, token?: string | null): Promise<T> {
   const res = await fetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+      // When the buyer is signed in we forward their Clerk session so the API resolves the
+      // authenticated principal (links the order to their account; no email needed). Guests omit it.
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -47,7 +56,32 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return data as T;
 }
 
-export function TicketPurchase({ event }: { event: EventPage }) {
+// Entry point. Branches so Clerk hooks are only ever called when ClerkProvider is mounted
+// (the buyer layout mounts it only when Clerk is configured — otherwise guest-only).
+export function TicketPurchase({ event, clerkEnabled }: { event: EventPage; clerkEnabled: boolean }) {
+  if (clerkEnabled) return <AuthedPurchase event={event} />;
+  return <PurchaseUI event={event} signedInEmail={null} getToken={null} />;
+}
+
+// Mounted only under ClerkProvider — safe to read the session here.
+function AuthedPurchase({ event }: { event: EventPage }) {
+  const { isSignedIn, user } = useUser();
+  const { getToken } = useAuth();
+  const email = isSignedIn ? user?.primaryEmailAddress?.emailAddress ?? null : null;
+  return (
+    <PurchaseUI event={event} signedInEmail={email} getToken={isSignedIn ? getToken : null} />
+  );
+}
+
+function PurchaseUI({
+  event,
+  signedInEmail,
+  getToken,
+}: {
+  event: EventPage;
+  signedInEmail: string | null;
+  getToken: GetToken | null;
+}) {
   const router = useRouter();
   const [qty, setQty] = useState<Record<string, number>>({});
   const [email, setEmail] = useState('');
@@ -89,22 +123,28 @@ export function TicketPurchase({ event }: { event: EventPage }) {
     const sessionId = getSessionId();
     trackFunnel(event.id, 'CHECKOUT_STARTED');
     try {
-      const hold = await postJson<{ holdGroupId: string }>('/api/holds', {
-        eventId: event.id,
-        lines,
-        sessionId,
-      });
+      const token = getToken ? await getToken() : null;
+      const hold = await postJson<{ holdGroupId: string }>(
+        '/api/holds',
+        { eventId: event.id, lines, sessionId },
+        token,
+      );
       const address =
         state || postalCode
           ? { country: 'US', state: state || undefined, postalCode: postalCode || undefined }
           : undefined;
-      const res = await postJson<OrderResult>('/api/orders', {
-        holdGroupId: hold.holdGroupId,
-        email,
-        code: code || undefined,
-        address,
-        sessionId,
-      });
+      const res = await postJson<OrderResult>(
+        '/api/orders',
+        {
+          holdGroupId: hold.holdGroupId,
+          // Signed-in buyers are resolved from their session server-side; email is for guests.
+          email: signedInEmail ?? email,
+          code: code || undefined,
+          address,
+          sessionId,
+        },
+        token,
+      );
       setOrder(res);
     } catch (e) {
       setError((e as Error).message);
@@ -187,17 +227,24 @@ export function TicketPurchase({ event }: { event: EventPage }) {
       </div>
 
       <div className="mt-5 space-y-3">
-        <div className="grid gap-1.5">
-          <Label htmlFor="email">Email — tickets are sent here</Label>
-          <Input
-            id="email"
-            type="email"
-            required
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </div>
+        {signedInEmail ? (
+          <div className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm">
+            <span className="text-muted-foreground">Tickets sent to </span>
+            <span className="font-semibold">{signedInEmail}</span>
+          </div>
+        ) : (
+          <div className="grid gap-1.5">
+            <Label htmlFor="email">Email — tickets are sent here</Label>
+            <Input
+              id="email"
+              type="email"
+              required
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+        )}
         <div className="grid grid-cols-[1fr_72px_84px] gap-2">
           <div className="grid gap-1.5">
             <Label htmlFor="promo">Promo</Label>
@@ -232,7 +279,7 @@ export function TicketPurchase({ event }: { event: EventPage }) {
       <Button
         className="mt-4 w-full"
         size="lg"
-        disabled={busy || lines.length === 0 || !email || allSoldOut}
+        disabled={busy || lines.length === 0 || (!signedInEmail && !email) || allSoldOut}
         onClick={startCheckout}
       >
         {allSoldOut ? 'Sold out' : busy ? 'Reserving…' : 'Get tickets'}
