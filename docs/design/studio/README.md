@@ -22,7 +22,22 @@ sales-tax + CSV export), **Payouts** (Connect + history), **Team** (members + in
   `apps/api/src/modules/catalog/studio-additions.test.ts`. HR-2 respected (order-detail line items
   carry qty/price only — ticket-type names live in catalog; name enrichment is a later seam call).
 - **Deferred (clearly marked in-UI):** organizer resend-confirmation, editable org settings/branding
-  (no GET/PATCH endpoint yet), promo CRUD, analytics dashboards.
+  (no GET/PATCH endpoint yet), promo CRUD, demographic/funnel dashboards.
+
+## Post-v1 follow-ups (merged to main + deployed to staging)
+- **Sign-in/out UX fix:** explicit labeled `StudioAccountMenu` (Manage account · Back to attendee
+  site · Sign out) in the sidebar footer + the org-bootstrap page (previously only a bare Clerk
+  avatar; bootstrap page had no sign-out at all). Sign-out → `/`.
+- **Tier-1 "Pulse" reporting (Recharts):** real daily-revenue chart + period-over-period KPI deltas
+  on Overview; revenue chart (7/30/90 range) + per-event sales-by-ticket-type bars + sell-through on
+  Reporting; revenue + sell-through-pace charts on the event Sales tab. Backend (ordering-owned):
+  `GET /orgs/:id/reports/timeseries` + `/reports/ticket-type-sales` (web joins ticket-type names from
+  event detail — HR-2 clean). Charts in `_components/charts.tsx`. No migration.
+- **Reporting roadmap agreed with user (2026-06-19):** Tier 1 Pulse (DONE) → **Tier 2 "Funnel &
+  channels"** NEXT (conversion funnel views→checkout→purchase, sales-by-source, abandoned checkouts,
+  new-vs-returning — all from `marketing.funnel_events` already accruing, needs aggregation endpoints)
+  → Tier 3 "Audience & door" (check-in analytics from scan data, customer/fan lifetime view,
+  geo/demographic maps — last needs more capture). Charting lib = **Recharts**.
 
 ## Direction
 **Dark Studio**, distinct from the light attendee site, same **lime** brand accent — so the two
