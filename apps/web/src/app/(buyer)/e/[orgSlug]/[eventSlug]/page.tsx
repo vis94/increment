@@ -3,7 +3,6 @@ import { CalendarDays, DoorOpen, MapPin, ShieldCheck } from 'lucide-react';
 import { apiGet, ApiError } from '@/lib/api';
 import { AGE_RESTRICTION_LABELS, formatEventTime, type EventPage } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
-import { BuyerFooter, BuyerNav } from '../../../_components/site-chrome';
 import { TicketPurchase } from './TicketPurchase';
 import { EventViewBeacon } from './EventViewBeacon';
 
@@ -52,7 +51,6 @@ export default async function EventPublicPage({
 
   return (
     <>
-      <BuyerNav />
       <EventViewBeacon eventId={event.id} />
 
       <article className="mx-auto max-w-[1280px] px-6 pb-16 sm:px-[50px]">
@@ -151,8 +149,6 @@ export default async function EventPublicPage({
           </aside>
         </div>
       </article>
-
-      <BuyerFooter />
     </>
   );
 }
