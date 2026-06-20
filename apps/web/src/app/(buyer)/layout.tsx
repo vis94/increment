@@ -3,6 +3,7 @@ import { ClerkProvider } from '@clerk/nextjs';
 import { isClerkConfigured } from '@/lib/clerk';
 import { Toaster } from '@/components/ui/sonner';
 import { hanken, jetbrains } from '../fonts';
+import { BuyerFooter, BuyerNav } from './_components/site-chrome';
 import '../globals.css';
 
 // BUYER surface shell (public marketplace — Discover, event detail later, etc.). The new
@@ -17,8 +18,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${hanken.variable} ${jetbrains.variable}`}>
       <body>
-        <div className="theme-buyer font-sans min-h-screen bg-background text-foreground">
-          {children}
+        <div className="theme-buyer font-sans flex min-h-screen flex-col bg-background text-foreground">
+          <BuyerNav />
+          <div className="flex-1">{children}</div>
+          <BuyerFooter />
         </div>
         <Toaster />
       </body>

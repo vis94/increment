@@ -3,7 +3,6 @@ import { apiGet } from '@/lib/api';
 import { formatCents } from '@/lib/money';
 import type { EventCard } from '@/lib/types';
 import { EmptyState } from '@/components/EmptyState';
-import { BuyerFooter, BuyerNav } from './_components/site-chrome';
 
 // Public marketplace / Discover (docs/design — light/editorial). SSR against the live API for
 // SEO + freshness (§5A). Renders real data for date/title/organizer/price; event imagery,
@@ -26,8 +25,6 @@ export default async function DiscoverPage() {
 
   return (
     <div className="mx-auto max-w-[1280px]">
-      <BuyerNav />
-
       {/* HERO */}
       <section className="px-6 pb-10 pt-12 sm:px-[50px] sm:pt-16">
         <p className="mb-5 font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
@@ -110,8 +107,6 @@ export default async function DiscoverPage() {
           </div>
         )}
       </section>
-
-      <BuyerFooter />
     </div>
   );
 }
