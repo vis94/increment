@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  ArrowUpRight,
   BarChart3,
   CalendarDays,
   ChevronDown,
@@ -16,10 +15,10 @@ import {
   Tag,
   Users,
 } from 'lucide-react';
-import { UserButton } from '@clerk/nextjs';
 import { useApi } from '@/lib/useApi';
 import type { Me } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { StudioAccountMenu } from './StudioAccountMenu';
 
 // The Studio app shell — dark sidebar (logo + org switcher + nav + user footer) and a topbar. Wraps
 // every /dashboard/:orgId section. One identity, two surfaces: the "Back to site" link is the only
@@ -139,17 +138,8 @@ export function StudioSidebar({ orgId }: { orgId: string }) {
           ))}
         </nav>
 
-        <div className="mt-auto flex items-center gap-2.5 border-t border-border pt-3.5">
-          <UserButton afterSignOutUrl="/" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-semibold">{me?.email ?? '—'}</div>
-            <div className="text-[11px] text-text-dim">
-              {me?.isPlatformAdmin ? 'Platform admin' : 'Organizer'}
-            </div>
-          </div>
-          <Link href="/" title="Back to site" className="text-text-dim hover:text-foreground">
-            <ArrowUpRight className="h-[17px] w-[17px]" />
-          </Link>
+        <div className="mt-auto border-t border-border pt-3.5">
+          <StudioAccountMenu />
         </div>
     </aside>
   );

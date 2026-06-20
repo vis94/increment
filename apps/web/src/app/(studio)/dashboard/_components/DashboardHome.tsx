@@ -7,6 +7,7 @@ import { ArrowRight, Plus } from 'lucide-react';
 import { useApi } from '@/lib/useApi';
 import type { Me, Org } from '@/lib/types';
 import { Panel, PageError, StudioButton } from './studio-ui';
+import { StudioAccountMenu } from './StudioAccountMenu';
 
 // Org bootstrap (no org selected yet). Auto-routes a single-org organizer straight into their
 // dashboard; otherwise lists orgs to pick + a create form. ?new=1 forces the create view.
@@ -53,16 +54,19 @@ export function DashboardHome() {
 
   return (
     <div className="mx-auto max-w-[640px] px-6 py-16">
-      <div className="mb-8 flex items-center gap-2.5">
-        <span className="flex items-end gap-[3px]" aria-hidden>
-          <span className="w-[5px] rounded-[1px] bg-[oklch(0.7_0.01_260)]" style={{ height: 10 }} />
-          <span className="w-[5px] rounded-[1px] bg-[oklch(0.7_0.01_260)]" style={{ height: 16 }} />
-          <span className="w-[5px] rounded-[1px] bg-primary" style={{ height: 22 }} />
-        </span>
-        <span className="text-xl font-extrabold tracking-[-0.02em]">Increment</span>
-        <span className="rounded-[5px] border border-primary/40 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-[0.1em] text-primary">
-          Studio
-        </span>
+      <div className="mb-8 flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5">
+          <span className="flex items-end gap-[3px]" aria-hidden>
+            <span className="w-[5px] rounded-[1px] bg-[oklch(0.7_0.01_260)]" style={{ height: 10 }} />
+            <span className="w-[5px] rounded-[1px] bg-[oklch(0.7_0.01_260)]" style={{ height: 16 }} />
+            <span className="w-[5px] rounded-[1px] bg-primary" style={{ height: 22 }} />
+          </span>
+          <span className="text-xl font-extrabold tracking-[-0.02em]">Increment</span>
+          <span className="rounded-[5px] border border-primary/40 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-[0.1em] text-primary">
+            Studio
+          </span>
+        </div>
+        <StudioAccountMenu variant="bar" />
       </div>
 
       <PageError>{error}</PageError>
