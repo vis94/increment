@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Studio — Overview (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.24.0/dist/tabler-icons.min.css" rel="stylesheet" />
+<style>
+  :root{--bg:oklch(0.12 0.008 260);--side:oklch(0.15 0.008 260);--card:oklch(0.16 0.008 260);--raised:oklch(0.2 0.012 260);--border:oklch(0.26 0.01 260);--text:oklch(0.98 0.005 260);--muted:oklch(0.62 0.01 260);--dim:oklch(0.5 0.01 260);--accent:oklch(0.84 0.19 130);--on-accent:oklch(0.2 0.04 130)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'Hanken Grotesk',sans-serif;-webkit-font-smoothing:antialiased;display:flex;min-height:100vh}
+  .mono{font-family:'JetBrains Mono',monospace}a{color:inherit;text-decoration:none}
+  .side{width:248px;flex:none;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:22px 16px}
+  .logo{display:flex;align-items:center;gap:9px;padding:6px 8px 18px}
+  .bars{display:flex;align-items:flex-end;gap:3px;height:20px}.bars i{width:4px;border-radius:1px;background:oklch(0.7 0.01 260)}
+  .bars i:nth-child(1){height:8px}.bars i:nth-child(2){height:14px}.bars i:nth-child(3){height:20px;background:var(--accent)}
+  .brand{font-size:18px;font-weight:800;letter-spacing:-.02em}
+  .badge-org{font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid color-mix(in oklch,var(--accent),transparent 60%);border-radius:5px;padding:2px 6px}
+  .switch{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:18px}
+  .switch .nm{font-size:14px;font-weight:600}.switch .sub{font-size:11px;color:var(--dim)}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav a{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:9px;font-size:14px;font-weight:500;color:var(--muted)}
+  .nav a:hover{background:var(--raised);color:var(--text)}
+  .nav a.on{background:color-mix(in oklch,var(--accent),transparent 88%);color:var(--text)}
+  .nav a.on .ic{color:var(--accent)}
+  .ic{width:18px;text-align:center;color:var(--dim);font-size:15px}
+  .nav-label{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:16px 12px 6px}
+  .side-foot{margin-top:auto;border-top:1px solid var(--border);padding-top:14px;display:flex;align-items:center;gap:10px}
+  .avatar{width:32px;height:32px;border-radius:50%;background:repeating-linear-gradient(135deg,oklch(0.3 0.012 260),oklch(0.3 0.012 260) 5px,oklch(0.24 0.01 260) 5px,oklch(0.24 0.01 260) 10px);flex:none}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:22px 32px;border-bottom:1px solid var(--border)}
+  .topbar h1{font-size:24px;font-weight:800;letter-spacing:-.02em}
+  .range{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px 14px;font-size:13px;font-weight:600;color:var(--muted)}
+  .content{padding:24px 32px}
+  .banner{display:flex;align-items:center;gap:13px;background:color-mix(in oklch,var(--accent),transparent 90%);border:1px solid color-mix(in oklch,var(--accent),transparent 70%);border-radius:12px;padding:14px 18px;margin-bottom:22px}
+  .banner .ti{color:var(--accent);font-size:20px}
+  .banner b{font-weight:600}.banner p{font-size:13px;color:var(--muted)}
+  .banner .go{margin-left:auto;background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:700;border-radius:9px;padding:9px 15px}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+  .kpi{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px}
+  .kpi .lbl{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+  .kpi .val{font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:8px}
+  .kpi .chg{font-size:12px;margin-top:6px;color:var(--accent)}
+  .grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:18px}
+  .panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px}
+  .panel h3{font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:space-between}
+  .panel h3 .ti{color:var(--dim);font-size:18px}
+  .planned{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid color-mix(in oklch,var(--accent),transparent 65%);border-radius:5px;padding:2px 7px}
+  .chart{display:flex;align-items:flex-end;gap:8px;height:150px;margin-top:18px}
+  .chart .col{flex:1;background:var(--raised);border-radius:4px 4px 0 0;position:relative}
+  .chart .col.hot{background:var(--accent)}
+  .ord{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--border)}
+  .ord:first-of-type{border-top:none}
+  .ord .em{font-size:13px;font-weight:600}.ord .mt{font-size:11px;color:var(--dim)}
+  .ord .amt{margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:600}
+  .tag{font-size:10px;font-weight:600;border-radius:999px;padding:3px 9px;background:color-mix(in oklch,var(--accent),transparent 85%);color:var(--accent)}
+</style>
+</head>
+<body>
+  <aside class="side">
+    <div class="logo"><span class="bars"><i></i><i></i><i></i></span><span class="brand">Increment</span><span class="badge-org">Studio</span></div>
+    <div class="switch"><div><div class="nm">The Lantern Room</div><div class="sub">/lantern-room</div></div><i class="ti ti-chevron-down" style="color:var(--dim)"></i></div>
+    <nav class="nav">
+      <a href="#" class="on"><i class="ic ti ti-layout-dashboard"></i> Overview</a>
+      <a href="#"><i class="ic ti ti-calendar-event"></i> Events</a>
+      <a href="#"><i class="ic ti ti-lifebuoy"></i> Orders &amp; support</a>
+      <a href="#"><i class="ic ti ti-chart-bar"></i> Reporting</a>
+      <a href="#"><i class="ic ti ti-credit-card"></i> Payouts</a>
+      <div class="nav-label">Organization</div>
+      <a href="#"><i class="ic ti ti-users"></i> Team</a>
+      <a href="#"><i class="ic ti ti-settings"></i> Settings</a>
+    </nav>
+    <div class="side-foot"><span class="avatar"></span><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">Mara Lewis</div><div style="font-size:11px;color:var(--dim)">Owner</div></div><a href="#" style="color:var(--dim);font-size:17px"><i class="ti ti-arrow-back-up"></i></a></div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <h1>Overview</h1>
+      <span class="range"><i class="ti ti-calendar"></i> Last 30 days <i class="ti ti-chevron-down"></i></span>
+    </div>
+    <div class="content">
+      <div class="banner">
+        <i class="ti ti-alert-triangle"></i>
+        <div><b>Finish payout setup to start selling.</b><p>Connect your bank with Stripe to publish events and receive payouts.</p></div>
+        <span class="go">Set up payouts</span>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><div class="lbl">Gross sales</div><div class="val">$170,220</div><div class="chg"><i class="ti ti-trending-up" style="font-size:13px"></i> +18% vs prev</div></div>
+        <div class="kpi"><div class="lbl">Tickets sold</div><div class="val">1,748</div><div class="chg"><i class="ti ti-trending-up" style="font-size:13px"></i> +12%</div></div>
+        <div class="kpi"><div class="lbl">Net to you</div><div class="val">$156,940</div><div class="chg" style="color:var(--muted)">after fees + tax</div></div>
+        <div class="kpi"><div class="lbl">Refunded</div><div class="val">$2,310</div><div class="chg" style="color:var(--muted)">14 orders</div></div>
+      </div>
+
+      <div class="grid2">
+        <div class="panel">
+          <h3>Revenue <span class="planned">Planned analytics</span></h3>
+          <div class="chart">
+            <div class="col" style="height:38%"></div><div class="col" style="height:52%"></div><div class="col" style="height:44%"></div>
+            <div class="col" style="height:61%"></div><div class="col" style="height:55%"></div><div class="col hot" style="height:84%"></div>
+            <div class="col" style="height:70%"></div><div class="col" style="height:78%"></div><div class="col hot" style="height:92%"></div>
+            <div class="col" style="height:66%"></div><div class="col" style="height:72%"></div><div class="col" style="height:58%"></div>
+          </div>
+          <p class="mono" style="font-size:11px;color:var(--dim);margin-top:12px">Daily gross — time-series needs a small reporting endpoint (data is already collected).</p>
+        </div>
+        <div class="panel">
+          <h3>Recent orders <i class="ti ti-arrow-right"></i></h3>
+          <div style="margin-top:8px">
+            <div class="ord"><div><div class="em">jordan@hey.com</div><div class="mt mono">Midnight Bass · 2× GA</div></div><span class="amt">$70</span></div>
+            <div class="ord"><div><div class="em">sam.lee@gmail.com</div><div class="mt mono">Sunwave Festival · 1× VIP</div></div><span class="amt">$180</span></div>
+            <div class="ord"><div><div class="em">a.patel@outlook.com</div><div class="mt mono">Golden Hour · 4× GA</div></div><span class="amt">$120</span></div>
+            <div class="ord"><div><div class="em">refund · mia@proton.me</div><div class="mt mono">Midnight Bass · refunded</div></div><span class="amt" style="color:var(--dim)">–$35</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

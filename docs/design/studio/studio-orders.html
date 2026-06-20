@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Studio — Orders &amp; support (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.24.0/dist/tabler-icons.min.css" rel="stylesheet" />
+<style>
+  :root{--bg:oklch(0.12 0.008 260);--side:oklch(0.15 0.008 260);--card:oklch(0.16 0.008 260);--raised:oklch(0.2 0.012 260);--border:oklch(0.26 0.01 260);--text:oklch(0.98 0.005 260);--muted:oklch(0.62 0.01 260);--dim:oklch(0.5 0.01 260);--accent:oklch(0.84 0.19 130);--on-accent:oklch(0.2 0.04 130)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'Hanken Grotesk',sans-serif;-webkit-font-smoothing:antialiased;display:flex;min-height:100vh}
+  .mono{font-family:'JetBrains Mono',monospace}a{color:inherit;text-decoration:none}
+  .side{width:248px;flex:none;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:22px 16px}
+  .logo{display:flex;align-items:center;gap:9px;padding:6px 8px 18px}
+  .bars{display:flex;align-items:flex-end;gap:3px;height:20px}.bars i{width:4px;border-radius:1px;background:oklch(0.7 0.01 260)}
+  .bars i:nth-child(1){height:8px}.bars i:nth-child(2){height:14px}.bars i:nth-child(3){height:20px;background:var(--accent)}
+  .brand{font-size:18px;font-weight:800;letter-spacing:-.02em}
+  .badge-org{font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid color-mix(in oklch,var(--accent),transparent 60%);border-radius:5px;padding:2px 6px}
+  .switch{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:18px}
+  .switch .nm{font-size:14px;font-weight:600}.switch .sub{font-size:11px;color:var(--dim)}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav a{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:9px;font-size:14px;font-weight:500;color:var(--muted)}
+  .nav a:hover{background:var(--raised);color:var(--text)}
+  .nav a.on{background:color-mix(in oklch,var(--accent),transparent 88%);color:var(--text)}
+  .nav a.on .ic{color:var(--accent)}
+  .ic{width:18px;text-align:center;color:var(--dim);font-size:15px}
+  .nav-label{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:16px 12px 6px}
+  .side-foot{margin-top:auto;border-top:1px solid var(--border);padding-top:14px;display:flex;align-items:center;gap:10px}
+  .avatar{width:32px;height:32px;border-radius:50%;background:repeating-linear-gradient(135deg,oklch(0.3 0.012 260),oklch(0.3 0.012 260) 5px,oklch(0.24 0.01 260) 5px,oklch(0.24 0.01 260) 10px);flex:none}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:22px 32px;border-bottom:1px solid var(--border)}
+  .topbar h1{font-size:24px;font-weight:800;letter-spacing:-.02em}
+  .search{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px 13px;width:300px}
+  .search input{background:transparent;border:none;outline:none;color:var(--text);font-size:13px;font-family:inherit;width:100%}.search input::placeholder{color:var(--dim)}
+  .content{padding:24px 32px}
+  .seg{display:flex;gap:4px;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:4px;width:fit-content;margin-bottom:18px}
+  .seg span{font-size:12px;font-weight:600;color:var(--muted);padding:7px 14px;border-radius:999px;cursor:pointer}
+  .seg span.on{background:var(--accent);color:var(--on-accent)}
+  table{width:100%;border-collapse:collapse}
+  thead th{text-align:left;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding:0 14px 11px}
+  tbody td{padding:13px 14px;border-top:1px solid var(--border);font-size:14px;vertical-align:middle}
+  tbody tr:hover{background:var(--card)}
+  .oid{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted)}
+  .em{font-weight:600;font-size:13px}
+  .st{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;border-radius:999px;padding:4px 11px}
+  .st.paid{background:color-mix(in oklch,var(--accent),transparent 85%);color:var(--accent)}
+  .st.part{background:color-mix(in oklch,oklch(0.8 0.15 80),transparent 85%);color:oklch(0.82 0.15 80)}
+  .st.ref{background:var(--raised);color:var(--dim)}
+  .st.fail{background:color-mix(in oklch,oklch(0.62 0.2 25),transparent 85%);color:oklch(0.7 0.17 25)}
+  .amt{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:600}
+  .rowacts{display:flex;gap:7px;justify-content:flex-end}
+  .mini{font-size:12px;font-weight:600;border:1px solid var(--border);background:var(--card);border-radius:8px;padding:6px 11px;color:var(--muted);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+  .mini:hover{color:var(--text);border-color:var(--dim)}
+  .mini.danger:hover{color:oklch(0.7 0.17 25);border-color:color-mix(in oklch,oklch(0.62 0.2 25),transparent 50%)}
+  .future{margin-top:26px;background:var(--card);border:1px dashed var(--border);border-radius:14px;padding:26px;display:flex;align-items:center;gap:16px}
+  .future .ic2{width:46px;height:46px;border-radius:12px;background:var(--raised);display:flex;align-items:center;justify-content:center;color:var(--accent);font-size:22px;flex:none}
+  .planned{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid color-mix(in oklch,var(--accent),transparent 65%);border-radius:5px;padding:2px 7px}
+</style>
+</head>
+<body>
+  <aside class="side">
+    <div class="logo"><span class="bars"><i></i><i></i><i></i></span><span class="brand">Increment</span><span class="badge-org">Studio</span></div>
+    <div class="switch"><div><div class="nm">The Lantern Room</div><div class="sub">/lantern-room</div></div><i class="ti ti-chevron-down" style="color:var(--dim)"></i></div>
+    <nav class="nav">
+      <a href="#"><i class="ic ti ti-layout-dashboard"></i> Overview</a>
+      <a href="#"><i class="ic ti ti-calendar-event"></i> Events</a>
+      <a href="#" class="on"><i class="ic ti ti-lifebuoy"></i> Orders &amp; support</a>
+      <a href="#"><i class="ic ti ti-chart-bar"></i> Reporting</a>
+      <a href="#"><i class="ic ti ti-credit-card"></i> Payouts</a>
+      <div class="nav-label">Organization</div>
+      <a href="#"><i class="ic ti ti-users"></i> Team</a>
+      <a href="#"><i class="ic ti ti-settings"></i> Settings</a>
+    </nav>
+    <div class="side-foot"><span class="avatar"></span><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">Mara Lewis</div><div style="font-size:11px;color:var(--dim)">Owner</div></div><a href="#" style="color:var(--dim);font-size:17px"><i class="ti ti-arrow-back-up"></i></a></div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <h1>Orders &amp; support</h1>
+      <div class="search"><i class="ti ti-search" style="color:var(--dim)"></i><input placeholder="Search by email or order #" /></div>
+    </div>
+    <div class="content">
+      <div class="seg"><span class="on">All</span><span>Paid</span><span>Refunded</span><span>Failed</span><span style="color:var(--dim)">·</span><span>All events ⌄</span></div>
+
+      <table>
+        <thead><tr><th>Order</th><th>Buyer</th><th>Event</th><th>Status</th><th>Amount</th><th style="text-align:right">Actions</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><div class="oid">#A7F3-2290</div><div class="mono" style="font-size:11px;color:var(--dim)">Jun 24</div></td>
+            <td><div class="em">jordan@hey.com</div></td>
+            <td style="font-size:13px">Midnight Bass · 2× GA</td>
+            <td><span class="st paid"><span style="width:5px;height:5px;border-radius:50%;background:currentColor"></span> Paid</span></td>
+            <td><span class="amt">$70.00</span></td>
+            <td><div class="rowacts"><span class="mini"><i class="ti ti-mail"></i> Resend</span><span class="mini danger"><i class="ti ti-arrow-back-up"></i> Refund</span></div></td>
+          </tr>
+          <tr>
+            <td><div class="oid">#B1C8-5512</div><div class="mono" style="font-size:11px;color:var(--dim)">Jun 23</div></td>
+            <td><div class="em">sam.lee@gmail.com</div></td>
+            <td style="font-size:13px">Sunwave Festival · 1× VIP</td>
+            <td><span class="st part"><span style="width:5px;height:5px;border-radius:50%;background:currentColor"></span> Partial refund</span></td>
+            <td><span class="amt">$180.00</span><div class="mono" style="font-size:11px;color:var(--dim)">–$40 refunded</div></td>
+            <td><div class="rowacts"><span class="mini"><i class="ti ti-mail"></i> Resend</span><span class="mini danger"><i class="ti ti-arrow-back-up"></i> Refund</span></div></td>
+          </tr>
+          <tr>
+            <td><div class="oid">#C9D2-7741</div><div class="mono" style="font-size:11px;color:var(--dim)">Jun 23</div></td>
+            <td><div class="em">a.patel@outlook.com</div></td>
+            <td style="font-size:13px">Golden Hour · 4× GA</td>
+            <td><span class="st paid"><span style="width:5px;height:5px;border-radius:50%;background:currentColor"></span> Paid</span></td>
+            <td><span class="amt">$120.00</span></td>
+            <td><div class="rowacts"><span class="mini"><i class="ti ti-mail"></i> Resend</span><span class="mini danger"><i class="ti ti-arrow-back-up"></i> Refund</span></div></td>
+          </tr>
+          <tr>
+            <td><div class="oid">#D4E1-1903</div><div class="mono" style="font-size:11px;color:var(--dim)">Jun 22</div></td>
+            <td><div class="em">mia@proton.me</div></td>
+            <td style="font-size:13px">Midnight Bass · 1× GA</td>
+            <td><span class="st ref"><span style="width:5px;height:5px;border-radius:50%;background:currentColor"></span> Refunded</span></td>
+            <td><span class="amt" style="color:var(--dim)">$35.00</span></td>
+            <td><div class="rowacts"><span class="mini"><i class="ti ti-receipt"></i> View</span></div></td>
+          </tr>
+          <tr>
+            <td><div class="oid">#E8F0-6620</div><div class="mono" style="font-size:11px;color:var(--dim)">Jun 22</div></td>
+            <td><div class="em">chris.w@gmail.com</div></td>
+            <td style="font-size:13px">Sunwave Festival · 2× GA</td>
+            <td><span class="st fail"><span style="width:5px;height:5px;border-radius:50%;background:currentColor"></span> Failed</span></td>
+            <td><span class="amt" style="color:var(--dim)">$90.00</span></td>
+            <td><div class="rowacts"><span class="mini"><i class="ti ti-receipt"></i> View</span></div></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="future">
+        <div class="ic2"><i class="ti ti-message-2"></i></div>
+        <div style="flex:1">
+          <div style="display:flex;align-items:center;gap:10px"><span style="font-size:15px;font-weight:700">Customer requests</span> <span class="planned">Net-new — needs backend</span></div>
+          <p style="font-size:13px;color:var(--muted);margin-top:5px;max-width:560px">A real buyer⇄organizer support inbox (a ticket someone opens about their order, that you reply to) doesn't exist in the backend yet. Today you handle issues with the actions above — refund, resend, look up by email. We'd build the inbox as its own feature: a tickets schema, a "contact organizer" link on the buyer's order, and reply notifications.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

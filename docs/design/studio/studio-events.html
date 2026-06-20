@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Studio — Events (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.24.0/dist/tabler-icons.min.css" rel="stylesheet" />
+<style>
+  :root{
+    --bg:oklch(0.12 0.008 260); --side:oklch(0.15 0.008 260); --card:oklch(0.16 0.008 260);
+    --raised:oklch(0.2 0.012 260); --border:oklch(0.26 0.01 260); --text:oklch(0.98 0.005 260);
+    --muted:oklch(0.62 0.01 260); --dim:oklch(0.5 0.01 260);
+    --accent:oklch(0.84 0.19 130); --on-accent:oklch(0.2 0.04 130);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'Hanken Grotesk',sans-serif;-webkit-font-smoothing:antialiased;display:flex;min-height:100vh}
+  .mono{font-family:'JetBrains Mono',monospace}
+  a{color:inherit;text-decoration:none}
+
+  /* sidebar */
+  .side{width:248px;flex:none;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:22px 16px}
+  .logo{display:flex;align-items:center;gap:9px;padding:6px 8px 18px}
+  .bars{display:flex;align-items:flex-end;gap:3px;height:20px}
+  .bars i{width:4px;border-radius:1px;background:oklch(0.7 0.01 260)}
+  .bars i:nth-child(1){height:8px}.bars i:nth-child(2){height:14px}.bars i:nth-child(3){height:20px;background:var(--accent)}
+  .brand{font-size:18px;font-weight:800;letter-spacing:-.02em}
+  .badge-org{font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid color-mix(in oklch,var(--accent),transparent 60%);border-radius:5px;padding:2px 6px}
+  .switch{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:18px;cursor:pointer}
+  .switch .nm{font-size:14px;font-weight:600}.switch .sub{font-size:11px;color:var(--dim)}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav a{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:9px;font-size:14px;font-weight:500;color:var(--muted)}
+  .nav a:hover{background:var(--raised);color:var(--text)}
+  .nav a.on{background:color-mix(in oklch,var(--accent),transparent 88%);color:var(--text)}
+  .nav a.on .ic{color:var(--accent)}
+  .ic{width:18px;text-align:center;color:var(--dim);font-size:15px}
+  .nav-label{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:16px 12px 6px}
+  .side-foot{margin-top:auto;border-top:1px solid var(--border);padding-top:14px;display:flex;align-items:center;gap:10px}
+  .avatar{width:32px;height:32px;border-radius:50%;background:repeating-linear-gradient(135deg,oklch(0.3 0.012 260),oklch(0.3 0.012 260) 5px,oklch(0.24 0.01 260) 5px,oklch(0.24 0.01 260) 10px);flex:none}
+
+  /* main */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:22px 32px;border-bottom:1px solid var(--border)}
+  .topbar h1{font-size:24px;font-weight:800;letter-spacing:-.02em}
+  .btn{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:700;border-radius:10px;padding:10px 16px;cursor:pointer;border:none}
+  .btn-accent{background:var(--accent);color:var(--on-accent)}
+  .btn-ghost{background:var(--card);color:var(--text);border:1px solid var(--border);font-weight:600}
+  .content{padding:24px 32px}
+
+  .tabs{display:flex;gap:4px;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:4px;width:fit-content;margin-bottom:22px}
+  .tab{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--muted);padding:8px 16px;border-radius:999px;cursor:pointer}
+  .tab.on{background:var(--accent);color:var(--on-accent)}
+  .tab .cnt{font-family:'JetBrains Mono',monospace;font-size:11px;opacity:.8}
+
+  .toolbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .search{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px 13px;width:280px}
+  .search input{background:transparent;border:none;outline:none;color:var(--text);font-size:13px;font-family:inherit;width:100%}
+  .search input::placeholder{color:var(--dim)}
+  .count{font-size:12px;color:var(--dim)}
+
+  table{width:100%;border-collapse:collapse}
+  thead th{text-align:left;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding:0 14px 11px}
+  tbody td{padding:14px;border-top:1px solid var(--border);font-size:14px;vertical-align:middle}
+  tbody tr:hover{background:var(--card)}
+  .ev{display:flex;align-items:center;gap:13px}
+  .poster{width:46px;height:46px;border-radius:9px;flex:none;background:repeating-linear-gradient(135deg,oklch(0.24 0.01 260),oklch(0.24 0.01 260) 7px,oklch(0.2 0.012 260) 7px,oklch(0.2 0.012 260) 14px)}
+  .ev .ti{font-size:14px;font-weight:600}
+  .ev .mt{font-size:12px;color:var(--muted);margin-top:2px}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;border-radius:999px;padding:4px 11px}
+  .pill.live{background:color-mix(in oklch,var(--accent),transparent 85%);color:var(--accent)}
+  .pill.draft{background:var(--raised);color:var(--muted)}
+  .pill.past{background:var(--raised);color:var(--dim)}
+  .pill.cancel{background:color-mix(in oklch,oklch(0.62 0.2 25),transparent 85%);color:oklch(0.7 0.17 25)}
+  .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+  .sold{font-family:'JetBrains Mono',monospace;font-size:13px}
+  .sold .cap{color:var(--dim)}
+  .bar{height:4px;width:96px;border-radius:2px;background:var(--raised);margin-top:6px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:2px}
+  .gross{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:600}
+  .rowacts{display:flex;gap:8px;justify-content:flex-end}
+  .iconbtn{width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px}
+  .iconbtn:hover{color:var(--text);border-color:var(--dim)}
+  .linkacc{color:var(--accent);font-weight:600;font-size:13px}
+</style>
+</head>
+<body>
+
+  <!-- SIDEBAR -->
+  <aside class="side">
+    <div class="logo">
+      <span class="bars"><i></i><i></i><i></i></span>
+      <span class="brand">Increment</span>
+      <span class="badge-org">Studio</span>
+    </div>
+    <div class="switch">
+      <div><div class="nm">The Lantern Room</div><div class="sub">/lantern-room</div></div>
+      <i class="ti ti-chevron-down" style="color:var(--dim)"></i>
+    </div>
+    <nav class="nav">
+      <a href="#"><i class="ic ti ti-layout-dashboard"></i> Overview</a>
+      <a href="#" class="on"><i class="ic ti ti-calendar-event"></i> Events</a>
+      <a href="#"><i class="ic ti ti-lifebuoy"></i> Orders &amp; support</a>
+      <a href="#"><i class="ic ti ti-chart-bar"></i> Reporting</a>
+      <a href="#"><i class="ic ti ti-credit-card"></i> Payouts</a>
+      <div class="nav-label">Organization</div>
+      <a href="#"><i class="ic ti ti-users"></i> Team</a>
+      <a href="#"><i class="ic ti ti-settings"></i> Settings</a>
+    </nav>
+    <div class="side-foot">
+      <span class="avatar"></span>
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">Mara Lewis</div><div style="font-size:11px;color:var(--dim)">Owner</div></div>
+      <a href="#" title="Back to site" style="color:var(--dim);font-size:17px"><i class="ti ti-arrow-back-up"></i></a>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="topbar">
+      <h1>Events</h1>
+      <div style="display:flex;gap:10px">
+        <span class="btn btn-ghost"><i class="ti ti-upload"></i> Import</span>
+        <span class="btn btn-accent"><i class="ti ti-plus"></i> Create event</span>
+      </div>
+    </div>
+
+    <div class="content">
+      <!-- TABS -->
+      <div class="tabs">
+        <span class="tab on">Live <span class="cnt">3</span></span>
+        <span class="tab">Draft <span class="cnt">2</span></span>
+        <span class="tab">Past <span class="cnt">14</span></span>
+      </div>
+
+      <div class="toolbar">
+        <div class="search"><i class="ti ti-search" style="color:var(--dim)"></i><input placeholder="Search events" /></div>
+        <span class="count">3 live events · on sale now</span>
+      </div>
+
+      <table>
+        <thead>
+          <tr><th style="width:42%">Event</th><th>Status</th><th>Sold</th><th>Gross</th><th style="text-align:right">Actions</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><div class="ev"><span class="poster"></span><div><div class="ti">Midnight Bass: Warehouse Sessions</div><div class="mt mono">SAT JUN 28 · 9:00 PM · The Lantern Room</div></div></div></td>
+            <td><span class="pill live"><span class="dot"></span> On sale</span></td>
+            <td><div class="sold">412 <span class="cap">/ 600</span></div><div class="bar"><i style="width:69%"></i></div></td>
+            <td><span class="gross">$18,540</span></td>
+            <td><div class="rowacts"><span class="iconbtn" title="View sales"><i class="ti ti-chart-bar"></i></span><span class="iconbtn" title="Edit"><i class="ti ti-edit"></i></span><span class="iconbtn"><i class="ti ti-dots"></i></span></div></td>
+          </tr>
+          <tr>
+            <td><div class="ev"><span class="poster"></span><div><div class="ti">Golden Hour: House &amp; Disco</div><div class="mt mono">FRI JUL 04 · 10:00 PM · Great Northern</div></div></div></td>
+            <td><span class="pill live"><span class="dot"></span> On sale</span></td>
+            <td><div class="sold">96 <span class="cap">/ 300</span></div><div class="bar"><i style="width:32%"></i></div></td>
+            <td><span class="gross">$2,880</span></td>
+            <td><div class="rowacts"><span class="iconbtn" title="View sales"><i class="ti ti-chart-bar"></i></span><span class="iconbtn" title="Edit"><i class="ti ti-edit"></i></span><span class="iconbtn"><i class="ti ti-dots"></i></span></div></td>
+          </tr>
+          <tr>
+            <td><div class="ev"><span class="poster"></span><div><div class="ti">Sunwave Festival 2026</div><div class="mt mono">JUN 28–30 · Golden Gate Park</div></div></div></td>
+            <td><span class="pill live"><span class="dot"></span> On sale</span></td>
+            <td><div class="sold">1,240 <span class="cap">/ 5,000</span></div><div class="bar"><i style="width:25%"></i></div></td>
+            <td><span class="gross">$148,800</span></td>
+            <td><div class="rowacts"><span class="iconbtn" title="View sales"><i class="ti ti-chart-bar"></i></span><span class="iconbtn" title="Edit"><i class="ti ti-edit"></i></span><span class="iconbtn"><i class="ti ti-dots"></i></span></div></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p style="margin-top:22px;font-size:12px;color:var(--dim)" class="mono">Tabs derive from event status + dates — Live = published &amp; not ended · Draft = unpublished · Past = ended / completed / cancelled.</p>
+    </div>
+  </main>
+
+</body>
+</html>

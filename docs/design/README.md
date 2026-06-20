@@ -11,9 +11,14 @@ modern-commerce edge. White base, near-black ink, **one lime-green accent**, gen
 big display type. A distinctive editorial touch: **JetBrains Mono** for eyebrows, dates, prices,
 and labels against **Hanken Grotesk** display/body.
 
-> Supersedes the earlier dark "Tixr" buyer / light "Studio" split (2026-06-18). The product now
-> uses **one cohesive theme** across the buyer surface; the organizer dashboard may diverge later
-> but inherits these tokens by default. Reference mockup: [`discover.dc.html`](discover.dc.html).
+> **Two surfaces, two themes, same lime brand** (updated 2026-06-19):
+> - **Attendee / buyer → LIGHT** (this doc's tokens). Reference: [`discover.dc.html`](discover.dc.html).
+> - **Organizer "Studio" → DARK** — a distinct feel for the other audience (modeled off Tixr's
+>   attendee-site vs. Studio split). Tokens in `globals.css` under `.theme-studio`; plan + mockups
+>   in [`studio/README.md`](studio/README.md). Reference: [`organizer-sign-in.dc.html`](organizer-sign-in.dc.html).
+>
+> (This re-introduces a buyer/organizer theme split — earlier the two were going to share one light
+> theme; the organizer dark theme was the user's call for clearer audience separation.)
 
 ## Stack
 
@@ -69,17 +74,26 @@ Discover page; extract to shared when the 2nd buyer page needs it. Internal livi
 
 ## Page checklist
 
-| # | Page | Mockup | Shipped |
-|---|---|---|---|
-| 1 | Discover (`/`) | `discover.dc.html` | ✅ wired to `/events` (img/category/tags pending backend) |
-| 2 | Home / landing | ☐ | ☐ |
-| 3 | Event detail + checkout | ☐ | ☐ |
-| 4 | Checkout complete (+ consent nudge) | ☐ | ☐ |
-| 5 | Organizer dashboard | ☐ | ☐ |
-| 6 | Event list (metrics) | ☐ | ☐ |
-| 7 | Event editor | ☐ | ☐ |
-| 8 | Payments panel | ☐ | ☐ |
-| 9 | Scanner PWA | ☐ | ☐ |
+**Buyer (light):**
+| Page | Mockup | Shipped |
+|---|---|---|
+| Discover (`/`) | `discover.dc.html` | ✅ wired to `/events` |
+| Event detail (`/e/[org]/[event]`) | — | ✅ image hero + ticket panel |
+| Attendee sign-in + account (`/account`) | — | ✅ sign-in wired; account on buyer surface (legacy bodies — redesign pending) |
+| Home / landing | ☐ | ☐ |
+| Checkout + confirmation | ☐ | ☐ (still legacy; reuses the proven flow) |
+| My tickets / QR | ☐ | ☐ |
+
+**Organizer Studio (dark) — see [`studio/README.md`](studio/README.md):**
+| Page | Mockup | Shipped |
+|---|---|---|
+| Sign in / sign up | `organizer-sign-in.dc.html` | ✅ `/organizer/sign-in`+`sign-up` + flow fix |
+| Dashboard shell (sidebar + org switcher) | (in studio mockups) | ☐ |
+| Events — Live/Draft/Past tabs | `studio/studio-events.html` | ☐ ← next priority |
+| Overview / home (KPIs) | `studio/studio-overview.html` | ☐ |
+| Orders & support | `studio/studio-orders.html` | ☐ |
+| Reporting · Payouts · Team · Settings · Event editor | ☐ | ☐ |
+| Scanner PWA | ☐ | ☐ |
 
 ## Known backend gaps (buyer surface)
 
