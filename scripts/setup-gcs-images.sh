@@ -66,9 +66,10 @@ cat <<EOF
 ✓ Bucket gs://$BUCKET is public-read; $SA_EMAIL can write images.
 
 NEXT — Render dashboard → "increment-api" service → Environment:
-  • Secret Files: add "$KEY_FILE" (paste its contents), mount path /etc/gcp/sa.json
+  • Secret Files: add "$KEY_FILE" (paste its contents). Render mounts it at
+    /etc/secrets/$KEY_FILE — you do NOT choose the path.
   • Environment Variables:
-      GOOGLE_APPLICATION_CREDENTIALS = /etc/gcp/sa.json
+      GOOGLE_APPLICATION_CREDENTIALS = /etc/secrets/$KEY_FILE
       GCS_BUCKET                     = $BUCKET
   • Save → it redeploys. Uploads now land in GCS instead of the local fallback.
 

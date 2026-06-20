@@ -35,8 +35,8 @@ services:
       # Event image uploads (Phase 8). Set BOTH in the Render dashboard together so the API only
       # switches from the local-disk fallback to GCS once it has credentials (see
       # scripts/setup-gcs-images.sh):
-      #   - Secret File: increment-storage-key.json  → mounted at /etc/gcp/sa.json
-      #   - GOOGLE_APPLICATION_CREDENTIALS = /etc/gcp/sa.json
+      #   - Secret File: increment-storage-key.json  (Render mounts it at /etc/secrets/<filename>)
+      #   - GOOGLE_APPLICATION_CREDENTIALS = /etc/secrets/increment-storage-key.json
       #   - GCS_BUCKET = increment-454105-event-media
 
   - type: worker
