@@ -71,7 +71,9 @@ export default function ScanClient() {
       if (c) await refresh(c);
       setStatus((s) => ({ ...s, online: navigator.onLine }));
     })();
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    // Scope the SW to /scan so it never controls (or caches) the rest of the app.
+    if ('serviceWorker' in navigator)
+      navigator.serviceWorker.register('/sw.js', { scope: '/scan' }).catch(() => {});
     const on = () => setStatus((s) => ({ ...s, online: true }));
     const off = () => setStatus((s) => ({ ...s, online: false }));
     window.addEventListener('online', on);

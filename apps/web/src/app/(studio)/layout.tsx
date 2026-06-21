@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { ClerkProvider } from '@clerk/nextjs';
 import { isClerkConfigured } from '@/lib/clerk';
+import { ServiceWorkerGuard } from '@/components/ServiceWorkerGuard';
 import { hanken, jetbrains } from '../fonts';
 import '../globals.css';
 
@@ -18,6 +19,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="theme-studio font-sans min-h-screen bg-background text-foreground">
           {children}
         </div>
+        <ServiceWorkerGuard />
       </body>
     </html>
   );

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ClerkProvider, UserButton } from '@clerk/nextjs';
 import { isClerkConfigured } from '@/lib/clerk';
+import { ServiceWorkerGuard } from '@/components/ServiceWorkerGuard';
 import { hanken, jetbrains } from '../fonts';
 import '../globals.css';
 
@@ -35,6 +36,7 @@ function Shell({ children, clerk }: { children: React.ReactNode; clerk: boolean 
           </header>
           <main className="mx-auto max-w-[1100px] px-6 py-8">{children}</main>
         </div>
+        <ServiceWorkerGuard />
       </body>
     </html>
   );

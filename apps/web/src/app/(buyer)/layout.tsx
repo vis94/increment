@@ -3,6 +3,7 @@ import { ClerkProvider } from '@clerk/nextjs';
 import { isClerkConfigured } from '@/lib/clerk';
 import { Toaster } from '@/components/ui/sonner';
 import { hanken, jetbrains } from '../fonts';
+import { ServiceWorkerGuard } from '@/components/ServiceWorkerGuard';
 import { BuyerFooter, BuyerNav } from './_components/site-chrome';
 import { DemographicsOnboarding } from './_components/DemographicsOnboarding';
 import '../globals.css';
@@ -26,6 +27,7 @@ function Shell({ children, clerkEnabled }: { children: React.ReactNode; clerkEna
         </div>
         {/* Post-signup demographics prompt — needs ClerkProvider (signed-in check), so only when configured. */}
         {clerkEnabled && <DemographicsOnboarding />}
+        <ServiceWorkerGuard />
         <Toaster />
       </body>
     </html>
