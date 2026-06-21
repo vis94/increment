@@ -55,6 +55,9 @@ export interface EventPagePerformer {
   id: string;
   name: string;
   spotifyArtistId: string | null;
+  imageUrl: string | null;
+  genres: string[];
+  spotifyUrl: string | null;
   headliner: boolean;
 }
 
@@ -238,8 +241,21 @@ export interface OrganizerPerformer {
   id: string;
   name: string;
   spotifyArtistId: string | null;
+  imageUrl: string | null;
+  genres: string[] | null;
+  spotifyUrl: string | null;
   headliner: boolean;
   sortOrder: number;
+}
+
+// A Spotify search hit returned by GET /orgs/:id/artists/search (full-API mode).
+export interface ArtistSearchResult {
+  spotifyArtistId: string;
+  name: string;
+  imageUrl: string | null;
+  genres: string[];
+  spotifyUrl: string;
+  followers: number | null;
 }
 
 export interface EventDetail {

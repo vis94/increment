@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import type { RequestWithPrincipal } from '../identity/auth.guard';
 import { RequirePermissions } from '../identity/require-permissions.decorator';
 import { PERMISSIONS } from '../identity/permissions';
@@ -152,5 +152,25 @@ export class VenuesController {
     @Body() body: UpdateVenueDto,
   ) {
     return this.catalog.updateVenue(orgId, venueId, body);
+  }
+}
+
+// Spotify artist search for the lineup editor (full-API mode). Org-scoped (the guard checks
+// event:create against :orgId). Returns [] when Spotify isn't configured — the UI then shows manual
+// entry. The Spotify secret stays server-side (the seam never reaches the client).
+@Controller('orgs/:orgId/artists')
+export class ArtistSearchController {
+  constructor(private readonly catalog: CatalogService) {}
+
+  @Get('config')
+  @RequirePermissions(PERMISSIONS.EVENT_VIEW)
+  config() {
+    return { searchEnabled: this.catalog.artistsConfigured() };
+  }
+
+  @Get('search')
+  @RequirePermissions(PERMISSIONS.EVENT_CREATE)
+  search(@Query('q') q?: string) {
+    return this.catalog.searchArtists(q ?? '');
   }
 }

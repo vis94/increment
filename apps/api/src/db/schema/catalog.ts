@@ -145,6 +145,12 @@ export const eventPerformers = pgTable(
     name: text('name').notNull(),
     // base62 id parsed from an open.spotify.com/artist/<id> link; NULL ⇒ name-only (no player).
     spotifyArtistId: text('spotify_artist_id'),
+    // Canonical artist data from the Spotify API (full-API mode), filled server-side on add. Image
+    // is HOTLINKED to Spotify's CDN per their Developer Policy (never re-hosted). NULL in embed-only
+    // / manual mode — the embed still renders from spotifyArtistId.
+    imageUrl: text('image_url'),
+    genres: jsonb('genres').$type<string[]>(),
+    spotifyUrl: text('spotify_url'),
     headliner: boolean('headliner').notNull().default(false),
     sortOrder: integer('sort_order').notNull().default(0),
     ...timestamps,

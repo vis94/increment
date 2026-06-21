@@ -9,6 +9,7 @@ import {
   AGE_RESTRICTION_LABELS,
   EVENT_CATEGORIES,
   type AgeRestriction,
+  type ArtistSearchResult,
   type EventInfoSection,
   type OrganizerEvent,
   type OrganizerPerformer,
@@ -437,12 +438,30 @@ function LineupTab({
   onError: (m: string) => void;
 }) {
   const api = useApi();
+  const [searchEnabled, setSearchEnabled] = useState<boolean | null>(null);
+  const [headliner, setHeadliner] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
   const [name, setName] = useState('');
   const [spotify, setSpotify] = useState('');
-  const [headliner, setHeadliner] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  async function add() {
+  useEffect(() => {
+    api<{ searchEnabled: boolean }>('GET', `/orgs/${orgId}/artists/config`)
+      .then((c) => setSearchEnabled(c.searchEnabled))
+      .catch(() => setSearchEnabled(false));
+  }, [api, orgId]);
+
+  async function addBySpotify(spotifyArtistId: string) {
+    try {
+      await api('POST', `/orgs/${orgId}/events/${eventId}/performers`, { spotify: spotifyArtistId, headliner });
+      setHeadliner(false);
+      onChange();
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
+  async function addManual() {
     setBusy(true);
     try {
       await api('POST', `/orgs/${orgId}/events/${eventId}/performers`, {
@@ -483,19 +502,23 @@ function LineupTab({
                 key={p.id}
                 className="flex items-center gap-3 border-t border-border py-3 first:border-t-0"
               >
+                {p.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- hotlinked Spotify CDN image
+                  <img src={p.imageUrl} alt="" className="size-11 flex-none rounded-full object-cover" />
+                ) : (
+                  <span className="size-11 flex-none rounded-full bg-secondary" />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate font-semibold">{p.name}</span>
                     {p.headliner && <Pill tone="live">Headliner</Pill>}
                   </div>
-                  <div className="mt-0.5 text-[12px]">
-                    {p.spotifyArtistId ? (
-                      <span className="text-primary">
-                        Spotify linked · top tracks play on the event page
-                      </span>
-                    ) : (
-                      <span className="text-text-dim">No Spotify — shows name only</span>
-                    )}
+                  <div className="mt-0.5 truncate text-[12px] text-text-dim">
+                    {p.genres && p.genres.length > 0
+                      ? p.genres.slice(0, 3).join(' · ')
+                      : p.spotifyArtistId
+                        ? 'Spotify linked · top tracks play on the event page'
+                        : 'No Spotify — name only'}
                   </div>
                 </div>
                 <StudioButton variant="ghost" onClick={() => remove(p.id)}>
@@ -509,46 +532,128 @@ function LineupTab({
 
       <Panel>
         <PanelHeader title="Add a performer" />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Name" htmlFor="perf-name">
-            <Input
-              id="perf-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="The Midnight"
-            />
-          </Field>
-          <Field
-            label="Spotify artist link"
-            htmlFor="perf-spotify"
-            hint="Paste the artist's Spotify link — their top songs auto-play on the event page. Optional."
-          >
-            <Input
-              id="perf-spotify"
-              value={spotify}
-              onChange={(e) => setSpotify(e.target.value)}
-              placeholder="https://open.spotify.com/artist/…"
-            />
-          </Field>
-        </div>
-        <label className="mt-1 flex w-fit cursor-pointer items-center gap-2 text-sm">
+
+        <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={headliner}
             onChange={(e) => setHeadliner(e.target.checked)}
             className="size-4 accent-primary"
           />
-          Headliner (shown first)
+          Add as headliner (shown first)
         </label>
-        <div className="mt-3">
-          <StudioButton variant="ghost" disabled={busy || !name} onClick={add}>
-            {busy ? 'Adding…' : 'Add performer'}
-          </StudioButton>
-        </div>
-        <p className="mt-2 text-[12px] text-text-dim">
-          In Spotify: open the artist → Share → Copy link to artist, and paste it here.
-        </p>
+
+        {searchEnabled ? (
+          <>
+            <ArtistSearch orgId={orgId} onPick={(r) => addBySpotify(r.spotifyArtistId)} />
+            <button
+              onClick={() => setManualOpen((v) => !v)}
+              className="mt-3 text-[13px] font-medium text-primary"
+            >
+              {manualOpen ? '− Hide manual entry' : '+ Add a non-music act manually'}
+            </button>
+          </>
+        ) : (
+          <p className="mb-2 text-[12px] text-text-dim">
+            Spotify search isn’t configured. Add artists manually below — paste a Spotify artist link
+            and their top tracks still play on the event page.
+          </p>
+        )}
+
+        {(manualOpen || !searchEnabled) && (
+          <div className="mt-3 border-t border-border pt-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Name" htmlFor="perf-name">
+                <Input
+                  id="perf-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="The Midnight"
+                />
+              </Field>
+              <Field
+                label="Spotify artist link (optional)"
+                htmlFor="perf-spotify"
+                hint="Paste the artist's Spotify link — their top songs auto-play on the event page."
+              >
+                <Input
+                  id="perf-spotify"
+                  value={spotify}
+                  onChange={(e) => setSpotify(e.target.value)}
+                  placeholder="https://open.spotify.com/artist/…"
+                />
+              </Field>
+            </div>
+            <StudioButton variant="ghost" disabled={busy || !name} onClick={addManual}>
+              {busy ? 'Adding…' : 'Add performer'}
+            </StudioButton>
+          </div>
+        )}
       </Panel>
+    </div>
+  );
+}
+
+// Debounced Spotify artist typeahead (full-API mode). Picking a result adds the performer; the API
+// fills name/image/genres server-side from the artist id.
+function ArtistSearch({ orgId, onPick }: { orgId: string; onPick: (r: ArtistSearchResult) => void }) {
+  const api = useApi();
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<ArtistSearchResult[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) {
+      setResults([]);
+      return;
+    }
+    setLoading(true);
+    const t = setTimeout(() => {
+      api<ArtistSearchResult[]>('GET', `/orgs/${orgId}/artists/search?q=${encodeURIComponent(term)}`)
+        .then(setResults)
+        .catch(() => setResults([]))
+        .finally(() => setLoading(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q, api, orgId]);
+
+  return (
+    <div>
+      <Input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Search Spotify for an artist…"
+      />
+      {loading && <p className="mt-2 text-[12px] text-text-dim">Searching…</p>}
+      {results.length > 0 && (
+        <div className="mt-2 max-h-72 overflow-y-auto rounded-xl border border-border">
+          {results.map((r) => (
+            <button
+              key={r.spotifyArtistId}
+              onClick={() => {
+                onPick(r);
+                setQ('');
+                setResults([]);
+              }}
+              className="flex w-full items-center gap-3 border-t border-border p-2.5 text-left hover:bg-secondary first:border-t-0"
+            >
+              {r.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- hotlinked Spotify CDN image
+                <img src={r.imageUrl} alt="" className="size-10 flex-none rounded-full object-cover" />
+              ) : (
+                <span className="size-10 flex-none rounded-full bg-secondary" />
+              )}
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold">{r.name}</span>
+                <span className="block truncate text-[12px] text-text-dim">
+                  {r.genres.slice(0, 3).join(' · ') || 'artist'}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

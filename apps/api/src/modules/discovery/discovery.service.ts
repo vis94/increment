@@ -59,6 +59,9 @@ export interface EventPagePerformer {
   id: string;
   name: string;
   spotifyArtistId: string | null; // drives the embedded Spotify player; null ⇒ name only
+  imageUrl: string | null; // hotlinked Spotify image (full-API mode)
+  genres: string[];
+  spotifyUrl: string | null;
   headliner: boolean;
 }
 
@@ -201,6 +204,9 @@ export class DiscoveryService {
         id: p.id,
         name: p.name,
         spotifyArtistId: p.spotifyArtistId,
+        imageUrl: p.imageUrl,
+        genres: p.genres ?? [],
+        spotifyUrl: p.spotifyUrl,
         headliner: p.headliner,
       })),
     };

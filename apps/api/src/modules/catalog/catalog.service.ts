@@ -5,7 +5,10 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ARTIST_PROVIDER, type ArtistProvider } from '../../shared/artists/artist-provider';
+import { NullArtistProvider } from '../../shared/artists/null-artist.provider';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
@@ -47,7 +50,7 @@ export function parseSpotifyArtistId(input: string | null | undefined): string |
 }
 
 export interface CreatePerformerDto {
-  name: string;
+  name?: string; // optional when a Spotify artist is supplied (we fill the name from the API)
   spotify?: string | null; // artist link/uri/id (parsed to spotifyArtistId); omitted ⇒ name-only
   headliner?: boolean;
   sortOrder?: number;
@@ -134,7 +137,44 @@ export type UpdateTicketTypeDto = Partial<CreateTicketTypeDto> & {
 export class CatalogService implements CatalogProvider {
   // Driver-agnostic (like OrderingService): the DI token provides node-postgres in the app;
   // tests construct `new CatalogService(pglite)`. Both satisfy PgDatabase.
-  constructor(@Inject(DB) private readonly db: AnyDb) {}
+  constructor(
+    @Inject(DB) private readonly db: AnyDb,
+    // Optional so tests can `new CatalogService(db)`; the app binds the env-gated provider. Falls
+    // back to the null provider (manual-only lineup) when Spotify isn't configured.
+    @Optional() @Inject(ARTIST_PROVIDER) private readonly artists: ArtistProvider = new NullArtistProvider(),
+  ) {}
+
+  // Resolve canonical Spotify artist data for enrichment. Always yields a working Spotify link from
+  // the id (even without API creds); image/genres/name come from the API only when configured.
+  private async enrichArtist(spotifyArtistId: string | null): Promise<{
+    imageUrl: string | null;
+    genres: string[] | null;
+    spotifyUrl: string | null;
+    name: string | null;
+  }> {
+    if (!spotifyArtistId) return { imageUrl: null, genres: null, spotifyUrl: null, name: null };
+    let imageUrl: string | null = null;
+    let genres: string[] | null = null;
+    let name: string | null = null;
+    if (this.artists.isConfigured()) {
+      const art = await this.artists.getArtist(spotifyArtistId);
+      if (art) {
+        imageUrl = art.imageUrl;
+        genres = art.genres;
+        name = art.name;
+      }
+    }
+    return { imageUrl, genres, spotifyUrl: `https://open.spotify.com/artist/${spotifyArtistId}`, name };
+  }
+
+  // Organizer artist search (full-API mode). Returns [] when Spotify isn't configured.
+  async searchArtists(query: string): Promise<import('../../shared/artists/artist-provider').ArtistResult[]> {
+    return this.artists.searchArtists(query);
+  }
+
+  artistsConfigured(): boolean {
+    return this.artists.isConfigured();
+  }
 
   // ── CatalogProvider (read seam for other modules, HR-2) ──────────────────────
 
@@ -368,14 +408,20 @@ export class CatalogService implements CatalogProvider {
   // ── Lineup / performers (org-scoped authoring; the controller enforces RBAC) ──────────────────
   async addPerformer(orgId: string, eventId: string, dto: CreatePerformerDto): Promise<CatalogPerformer> {
     await this.loadOwnedEvent(this.db, orgId, eventId); // INV-3: event belongs to org
-    const name = req(dto.name, 'name');
+    const spotifyArtistId = parseSpotifyArtistId(dto.spotify);
+    const art = await this.enrichArtist(spotifyArtistId);
+    const name = (dto.name?.trim() || art.name || '').trim();
+    if (!name) throw new BadRequestException('name is required');
     const [row] = await this.db
       .insert(eventPerformers)
       .values({
         eventId,
         organizationId: orgId,
         name,
-        spotifyArtistId: parseSpotifyArtistId(dto.spotify),
+        spotifyArtistId,
+        imageUrl: art.imageUrl,
+        genres: art.genres,
+        spotifyUrl: art.spotifyUrl,
         headliner: dto.headliner ?? false,
         sortOrder: Number.isFinite(dto.sortOrder as number) ? (dto.sortOrder as number) : 0,
       })
@@ -392,7 +438,15 @@ export class CatalogService implements CatalogProvider {
     await this.loadOwnedEvent(this.db, orgId, eventId);
     const patch: Partial<typeof eventPerformers.$inferInsert> = {};
     if (dto.name !== undefined) patch.name = req(dto.name, 'name');
-    if (dto.spotify !== undefined) patch.spotifyArtistId = parseSpotifyArtistId(dto.spotify);
+    if (dto.spotify !== undefined) {
+      const id = parseSpotifyArtistId(dto.spotify);
+      patch.spotifyArtistId = id;
+      const art = await this.enrichArtist(id); // re-fetch image/genres/url for the new artist
+      patch.imageUrl = art.imageUrl;
+      patch.genres = art.genres;
+      patch.spotifyUrl = art.spotifyUrl;
+      if (dto.name === undefined && art.name) patch.name = art.name;
+    }
     if (dto.headliner !== undefined) patch.headliner = !!dto.headliner;
     if (dto.sortOrder !== undefined) patch.sortOrder = Number(dto.sortOrder) || 0;
     if (Object.keys(patch).length === 0) throw new BadRequestException('no fields to update');
