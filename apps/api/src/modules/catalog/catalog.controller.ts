@@ -1,13 +1,15 @@
-import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req } from '@nestjs/common';
 import type { RequestWithPrincipal } from '../identity/auth.guard';
 import { RequirePermissions } from '../identity/require-permissions.decorator';
 import { PERMISSIONS } from '../identity/permissions';
 import {
   CatalogService,
   type CreateEventDto,
+  type CreatePerformerDto,
   type CreateTicketTypeDto,
   type CreateVenueDto,
   type UpdateEventDto,
+  type UpdatePerformerDto,
   type UpdateTicketTypeDto,
   type UpdateVenueDto,
 } from './catalog.service';
@@ -88,6 +90,39 @@ export class CatalogController {
     @Body() body: UpdateTicketTypeDto,
   ) {
     return this.catalog.updateTicketType(orgId, eventId, ticketTypeId, body);
+  }
+
+  // ── Lineup / performers (Spotify embed) ──────────────────────────────────────
+  @Post(':eventId/performers')
+  @RequirePermissions(PERMISSIONS.EVENT_CREATE)
+  addPerformer(
+    @Param('orgId') orgId: string,
+    @Param('eventId') eventId: string,
+    @Body() body: CreatePerformerDto,
+  ) {
+    return this.catalog.addPerformer(orgId, eventId, body);
+  }
+
+  @Patch(':eventId/performers/:performerId')
+  @RequirePermissions(PERMISSIONS.EVENT_CREATE)
+  updatePerformer(
+    @Param('orgId') orgId: string,
+    @Param('eventId') eventId: string,
+    @Param('performerId') performerId: string,
+    @Body() body: UpdatePerformerDto,
+  ) {
+    return this.catalog.updatePerformer(orgId, eventId, performerId, body);
+  }
+
+  @Delete(':eventId/performers/:performerId')
+  @HttpCode(204)
+  @RequirePermissions(PERMISSIONS.EVENT_CREATE)
+  removePerformer(
+    @Param('orgId') orgId: string,
+    @Param('eventId') eventId: string,
+    @Param('performerId') performerId: string,
+  ) {
+    return this.catalog.removePerformer(orgId, eventId, performerId);
   }
 }
 

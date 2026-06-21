@@ -6,6 +6,7 @@ import { AGE_RESTRICTION_LABELS, formatEventTime, type EventPage } from '@/lib/t
 import { Badge } from '@/components/ui/badge';
 import { TicketPurchase } from './TicketPurchase';
 import { EventViewBeacon } from './EventViewBeacon';
+import { EventLineup } from './EventLineup';
 
 // Public event page — the conversion surface (SEO). Availability is live, never static.
 export const dynamic = 'force-dynamic';
@@ -110,6 +111,8 @@ export default async function EventPublicPage({
                 </p>
               </Section>
             )}
+
+            <EventLineup performers={event.performers} />
 
             {event.venue && (
               <Section title="Location">

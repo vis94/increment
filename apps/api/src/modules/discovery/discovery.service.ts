@@ -55,6 +55,13 @@ export interface EventPageTicketType {
   soldOut: boolean;
 }
 
+export interface EventPagePerformer {
+  id: string;
+  name: string;
+  spotifyArtistId: string | null; // drives the embedded Spotify player; null ⇒ name only
+  headliner: boolean;
+}
+
 export interface EventPage {
   id: string;
   title: string;
@@ -74,6 +81,7 @@ export interface EventPage {
   organization: { name: string; slug: string };
   venue: VenueRef | null;
   ticketTypes: EventPageTicketType[];
+  performers: EventPagePerformer[];
 }
 
 // ─── Discovery context (§4) ───────────────────────────────────────────────────
@@ -156,6 +164,7 @@ export class DiscoveryService {
       .sort((a, b) => a.sortOrder - b.sortOrder);
     const avail = await getAvailability(this.db, types.map((t) => t.id));
     const venue = event.venueId ? (await this.catalog.getVenuesByIds([event.venueId]))[0] : undefined;
+    const performers = await this.catalog.getPerformers(event.id);
 
     return {
       id: event.id,
@@ -188,6 +197,12 @@ export class DiscoveryService {
           soldOut: available <= 0,
         };
       }),
+      performers: performers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        spotifyArtistId: p.spotifyArtistId,
+        headliner: p.headliner,
+      })),
     };
   }
 }

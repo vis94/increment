@@ -51,6 +51,13 @@ export interface EventPageTicketType {
   soldOut: boolean;
 }
 
+export interface EventPagePerformer {
+  id: string;
+  name: string;
+  spotifyArtistId: string | null;
+  headliner: boolean;
+}
+
 export interface EventPage {
   id: string;
   title: string;
@@ -70,6 +77,7 @@ export interface EventPage {
   organization: { name: string; slug: string };
   venue: Venue | null;
   ticketTypes: EventPageTicketType[];
+  performers: EventPagePerformer[];
 }
 
 // ── Organizer dashboard (authenticated catalog API) ──────────────────────────
@@ -226,9 +234,18 @@ export interface OrganizerTicketType {
   status: 'ACTIVE' | 'HIDDEN';
 }
 
+export interface OrganizerPerformer {
+  id: string;
+  name: string;
+  spotifyArtistId: string | null;
+  headliner: boolean;
+  sortOrder: number;
+}
+
 export interface EventDetail {
   event: OrganizerEvent;
   ticketTypes: OrganizerTicketType[];
+  performers: OrganizerPerformer[];
 }
 
 // Event-local date formatting: render in the EVENT's timezone, never the viewer's/server's.

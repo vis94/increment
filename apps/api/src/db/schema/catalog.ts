@@ -127,6 +127,31 @@ export const ticketTypes = pgTable(
   ],
 );
 
+// A performer/act on an event's lineup (music-first, but works for any act). Display-only + ordered.
+// Spotify integration is EMBED-ONLY: when spotifyArtistId is set, the event page renders the artist's
+// embedded Spotify player (which auto-plays their top tracks) — no Spotify API or credentials needed.
+// An act with no Spotify id (comedy/speaker) just shows its name. Per-event lineup for now; promoting
+// to a reusable org-level artist library later is additive (add an artists table + a nullable FK here).
+export const eventPerformers = pgTable(
+  'event_performers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    organizationId: uuid('organization_id') // denormalized tenant for direct scoping (INV-3)
+      .notNull()
+      .references(() => organizations.id),
+    name: text('name').notNull(),
+    // base62 id parsed from an open.spotify.com/artist/<id> link; NULL ⇒ name-only (no player).
+    spotifyArtistId: text('spotify_artist_id'),
+    headliner: boolean('headliner').notNull().default(false),
+    sortOrder: integer('sort_order').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index('event_performers_event_idx').on(t.eventId)],
+);
+
 // A promotional / discount code (marketing surface). Org-scoped; optionally pinned to one event.
 // Pricing impact is computed SERVER-SIDE at order time (INV-5) — the client never sends amounts.
 export const discountCodes = pgTable(

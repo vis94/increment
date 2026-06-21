@@ -11,6 +11,7 @@ import {
   type AgeRestriction,
   type EventInfoSection,
   type OrganizerEvent,
+  type OrganizerPerformer,
   type OrganizerTicketType,
   type Venue,
 } from '@/lib/types';
@@ -40,9 +41,10 @@ type TicketTypeFull = OrganizerTicketType & { inventory: TicketTypeInventory };
 interface EventDetailFull {
   event: OrganizerEvent;
   ticketTypes: TicketTypeFull[];
+  performers: OrganizerPerformer[];
 }
 
-type SubTab = 'sales' | 'details' | 'tickets' | 'entry';
+type SubTab = 'sales' | 'details' | 'tickets' | 'lineup' | 'entry';
 
 export function EventDetailClient({ orgId, eventId }: { orgId: string; eventId: string }) {
   const api = useApi();
@@ -107,6 +109,7 @@ export function EventDetailClient({ orgId, eventId }: { orgId: string; eventId: 
     { key: 'sales', label: 'Sales' },
     { key: 'details', label: 'Details' },
     { key: 'tickets', label: 'Tickets' },
+    { key: 'lineup', label: 'Lineup' },
     { key: 'entry', label: 'Entry' },
   ];
 
@@ -168,6 +171,9 @@ export function EventDetailClient({ orgId, eventId }: { orgId: string; eventId: 
         )}
         {tab === 'tickets' && (
           <TicketsTab orgId={orgId} eventId={eventId} detail={detail} onChange={load} onError={setError} />
+        )}
+        {tab === 'lineup' && (
+          <LineupTab orgId={orgId} eventId={eventId} detail={detail} onChange={load} onError={setError} />
         )}
         {tab === 'entry' && <EntryTab orgId={orgId} eventId={eventId} onError={setError} />}
 
@@ -411,6 +417,136 @@ function TicketsTab({
         <p className="mt-2 text-[12px] text-text-dim">
           Capacity seeds inventory at publish. You can raise it later, but never below tickets
           already sold or held.
+        </p>
+      </Panel>
+    </div>
+  );
+}
+
+function LineupTab({
+  orgId,
+  eventId,
+  detail,
+  onChange,
+  onError,
+}: {
+  orgId: string;
+  eventId: string;
+  detail: EventDetailFull;
+  onChange: () => void;
+  onError: (m: string) => void;
+}) {
+  const api = useApi();
+  const [name, setName] = useState('');
+  const [spotify, setSpotify] = useState('');
+  const [headliner, setHeadliner] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function add() {
+    setBusy(true);
+    try {
+      await api('POST', `/orgs/${orgId}/events/${eventId}/performers`, {
+        name,
+        spotify: spotify.trim() || null,
+        headliner,
+      });
+      setName('');
+      setSpotify('');
+      setHeadliner(false);
+      onChange();
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await api('DELETE', `/orgs/${orgId}/events/${eventId}/performers/${id}`);
+      onChange();
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Panel>
+        <PanelHeader title="Lineup" />
+        {detail.performers.length === 0 ? (
+          <Empty>No performers yet — add your first act below.</Empty>
+        ) : (
+          <div>
+            {detail.performers.map((p) => (
+              <div
+                key={p.id}
+                className="flex items-center gap-3 border-t border-border py-3 first:border-t-0"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-semibold">{p.name}</span>
+                    {p.headliner && <Pill tone="live">Headliner</Pill>}
+                  </div>
+                  <div className="mt-0.5 text-[12px]">
+                    {p.spotifyArtistId ? (
+                      <span className="text-primary">
+                        Spotify linked · top tracks play on the event page
+                      </span>
+                    ) : (
+                      <span className="text-text-dim">No Spotify — shows name only</span>
+                    )}
+                  </div>
+                </div>
+                <StudioButton variant="ghost" onClick={() => remove(p.id)}>
+                  Remove
+                </StudioButton>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel>
+        <PanelHeader title="Add a performer" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Name" htmlFor="perf-name">
+            <Input
+              id="perf-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="The Midnight"
+            />
+          </Field>
+          <Field
+            label="Spotify artist link"
+            htmlFor="perf-spotify"
+            hint="Paste the artist's Spotify link — their top songs auto-play on the event page. Optional."
+          >
+            <Input
+              id="perf-spotify"
+              value={spotify}
+              onChange={(e) => setSpotify(e.target.value)}
+              placeholder="https://open.spotify.com/artist/…"
+            />
+          </Field>
+        </div>
+        <label className="mt-1 flex w-fit cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={headliner}
+            onChange={(e) => setHeadliner(e.target.checked)}
+            className="size-4 accent-primary"
+          />
+          Headliner (shown first)
+        </label>
+        <div className="mt-3">
+          <StudioButton variant="ghost" disabled={busy || !name} onClick={add}>
+            {busy ? 'Adding…' : 'Add performer'}
+          </StudioButton>
+        </div>
+        <p className="mt-2 text-[12px] text-text-dim">
+          In Spotify: open the artist → Share → Copy link to artist, and paste it here.
         </p>
       </Panel>
     </div>

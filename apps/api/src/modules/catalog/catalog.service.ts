@@ -13,6 +13,7 @@ import {
   events,
   venues,
   ticketTypes,
+  eventPerformers,
   discountCodes,
   discountCodeTicketTypes,
   type EventInfoSection,
@@ -24,6 +25,7 @@ import { enqueueInTx } from '../../shared/queue/outbox';
 import { JOB } from '../../shared/queue/queue';
 import type {
   CatalogEvent,
+  CatalogPerformer,
   CatalogProvider,
   CatalogTicketType,
   CatalogVenue,
@@ -31,6 +33,26 @@ import type {
   ResolvedDiscount,
   RecordRedemptionInput,
 } from './catalog-provider';
+
+// A Spotify artist link/uri/id → the bare base62 artist id (or null). Accepts
+// open.spotify.com/artist/<id>[?...], spotify:artist:<id>, or a raw 22-char id. EMBED-ONLY: the id
+// renders the artist's embedded player (auto-plays top tracks) — no Spotify API/credentials.
+export function parseSpotifyArtistId(input: string | null | undefined): string | null {
+  const raw = input?.trim();
+  if (!raw) return null;
+  const ID = /^[A-Za-z0-9]{22}$/;
+  if (ID.test(raw)) return raw;
+  const m = raw.match(/(?:open\.spotify\.com\/(?:[a-z-]+\/)?artist\/|spotify:artist:)([A-Za-z0-9]{22})/);
+  return m ? m[1] : null;
+}
+
+export interface CreatePerformerDto {
+  name: string;
+  spotify?: string | null; // artist link/uri/id (parsed to spotifyArtistId); omitted ⇒ name-only
+  headliner?: boolean;
+  sortOrder?: number;
+}
+export type UpdatePerformerDto = Partial<CreatePerformerDto>;
 
 // Known discovery categories (the Discover chips). Stored as the lowercase key on events.category;
 // extend by adding here (no migration — it's a free-text column validated against this set).
@@ -158,6 +180,16 @@ export class CatalogService implements CatalogProvider {
   async getTicketTypesForEvents(eventIds: string[]): Promise<CatalogTicketType[]> {
     if (eventIds.length === 0) return [];
     return this.db.select().from(ticketTypes).where(inArray(ticketTypes.eventId, eventIds));
+  }
+
+  // Event lineup, ordered headliners-first then by sortOrder (CatalogProvider read seam for the
+  // public event page).
+  async getPerformers(eventId: string): Promise<CatalogPerformer[]> {
+    return this.db
+      .select()
+      .from(eventPerformers)
+      .where(eq(eventPerformers.eventId, eventId))
+      .orderBy(sql`${eventPerformers.headliner} desc`, asc(eventPerformers.sortOrder));
   }
 
   // ── Promo / discount codes (marketing) ───────────────────────────────────────
@@ -306,6 +338,7 @@ export class CatalogService implements CatalogProvider {
     ticketTypes: (CatalogTicketType & {
       inventory: { total: number; sold: number; held: number; available: number };
     })[];
+    performers: CatalogPerformer[];
   }> {
     const event = await this.loadOwnedEvent(this.db, orgId, eventId);
     const types = await this.db
@@ -328,7 +361,56 @@ export class CatalogService implements CatalogProvider {
       const held = inv?.held ?? 0;
       return { ...t, inventory: { total, sold, held, available: total - sold - held } };
     });
-    return { event, ticketTypes: enriched };
+    const performers = await this.getPerformers(eventId);
+    return { event, ticketTypes: enriched, performers };
+  }
+
+  // ── Lineup / performers (org-scoped authoring; the controller enforces RBAC) ──────────────────
+  async addPerformer(orgId: string, eventId: string, dto: CreatePerformerDto): Promise<CatalogPerformer> {
+    await this.loadOwnedEvent(this.db, orgId, eventId); // INV-3: event belongs to org
+    const name = req(dto.name, 'name');
+    const [row] = await this.db
+      .insert(eventPerformers)
+      .values({
+        eventId,
+        organizationId: orgId,
+        name,
+        spotifyArtistId: parseSpotifyArtistId(dto.spotify),
+        headliner: dto.headliner ?? false,
+        sortOrder: Number.isFinite(dto.sortOrder as number) ? (dto.sortOrder as number) : 0,
+      })
+      .returning();
+    return row;
+  }
+
+  async updatePerformer(
+    orgId: string,
+    eventId: string,
+    performerId: string,
+    dto: UpdatePerformerDto,
+  ): Promise<CatalogPerformer> {
+    await this.loadOwnedEvent(this.db, orgId, eventId);
+    const patch: Partial<typeof eventPerformers.$inferInsert> = {};
+    if (dto.name !== undefined) patch.name = req(dto.name, 'name');
+    if (dto.spotify !== undefined) patch.spotifyArtistId = parseSpotifyArtistId(dto.spotify);
+    if (dto.headliner !== undefined) patch.headliner = !!dto.headliner;
+    if (dto.sortOrder !== undefined) patch.sortOrder = Number(dto.sortOrder) || 0;
+    if (Object.keys(patch).length === 0) throw new BadRequestException('no fields to update');
+
+    const [row] = await this.db
+      .update(eventPerformers)
+      .set(patch)
+      .where(and(eq(eventPerformers.id, performerId), eq(eventPerformers.eventId, eventId)))
+      .returning();
+    if (!row) throw new NotFoundException('performer not found');
+    return row;
+  }
+
+  async removePerformer(orgId: string, eventId: string, performerId: string): Promise<void> {
+    await this.loadOwnedEvent(this.db, orgId, eventId);
+    await this.db
+      .delete(eventPerformers)
+      .where(and(eq(eventPerformers.id, performerId), eq(eventPerformers.eventId, eventId)));
   }
 
   // ── Venues (org-scoped authoring; reused across an org's events) ─────────────

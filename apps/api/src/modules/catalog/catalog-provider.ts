@@ -1,5 +1,5 @@
 import type { PgDatabase } from 'drizzle-orm/pg-core';
-import type { events, ticketTypes, venues } from '../../db/schema/catalog';
+import type { events, eventPerformers, ticketTypes, venues } from '../../db/schema/catalog';
 
 // A priced line being purchased — the input the discount engine needs to compute a reduction.
 export interface DiscountLine {
@@ -36,6 +36,7 @@ export const CATALOG_PROVIDER = Symbol('CATALOG_PROVIDER');
 export type CatalogEvent = typeof events.$inferSelect;
 export type CatalogTicketType = typeof ticketTypes.$inferSelect;
 export type CatalogVenue = typeof venues.$inferSelect;
+export type CatalogPerformer = typeof eventPerformers.$inferSelect;
 
 export interface CatalogProvider {
   // The event, or null if it doesn't exist. Callers check `status === 'PUBLISHED'` before sale.
@@ -54,6 +55,8 @@ export interface CatalogProvider {
   getEventBySlug(organizationId: string, slug: string): Promise<CatalogEvent | null>;
   // Batched ticket types for several events at once (avoids N+1 on the listing page).
   getTicketTypesForEvents(eventIds: string[]): Promise<CatalogTicketType[]>;
+  // An event's lineup (ordered: headliners first, then sortOrder) — for the public event page.
+  getPerformers(eventId: string): Promise<CatalogPerformer[]>;
   // Batched venue lookup for the listing/event page (avoids N+1 on location).
   getVenuesByIds(ids: string[]): Promise<CatalogVenue[]>;
   // Validate a promo code against the order and compute its reduction. Returns null if no code
