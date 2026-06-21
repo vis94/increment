@@ -85,7 +85,7 @@ export function StudioSidebar({ orgId }: { orgId: string }) {
   }
 
   return (
-    <aside className="flex w-[248px] flex-none flex-col border-r border-border bg-[oklch(0.14_0.008_260)] p-[22px_16px]">
+    <aside className="sticky top-0 flex h-screen w-[248px] flex-none flex-col overflow-y-auto border-r border-border bg-[oklch(0.14_0.008_260)] p-[22px_16px]">
         <div className="flex items-center gap-2.5 px-2 pb-[18px] pt-1.5">
           <LogoMark />
           <span className="text-lg font-extrabold tracking-[-0.02em]">Increment</span>

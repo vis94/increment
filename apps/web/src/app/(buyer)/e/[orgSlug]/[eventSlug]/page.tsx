@@ -148,7 +148,10 @@ export default async function EventPublicPage({
             )}
           </div>
 
-          <aside className="lg:sticky lg:top-8 lg:self-start">
+          {/* Desktop: the ticket panel sticks to the top and rides the scroll, so it's always in
+              view. If it's taller than the viewport it scrolls internally (max-height + overflow),
+              keeping the whole panel reachable. Mobile: inline at the end of the content. */}
+          <aside className="lg:sticky lg:top-8 lg:self-start lg:max-h-[calc(100dvh-4rem)] lg:overflow-y-auto">
             <TicketPurchase event={event} clerkEnabled={isClerkConfigured()} />
           </aside>
         </div>
