@@ -17,6 +17,7 @@ import {
 import { PageBody, Topbar } from './StudioShell';
 import { OrderDrawer } from './OrderDrawer';
 import { RevenueChart, SellThroughChart } from './charts';
+import { PlaceAutocomplete, placesEnabled, type PlaceResult } from '@/components/PlaceAutocomplete';
 import type { OrderRow, SalesReport, SalesTimePoint, TicketTypeInventory } from './api-types';
 import {
   CapacityBar,
@@ -771,6 +772,28 @@ function VenuePicker({
     }
   }
 
+  // From Google Places: clean, validated address + city/state/country + lat/lng + place id.
+  async function addVenueFromPlace(p: PlaceResult) {
+    try {
+      const v = await api<Venue>('POST', `/orgs/${orgId}/venues`, {
+        name: p.name,
+        address1: p.address1,
+        city: p.city,
+        region: p.region,
+        postalCode: p.postalCode,
+        country: p.country,
+        latitude: p.latitude,
+        longitude: p.longitude,
+        googlePlaceId: p.googlePlaceId,
+      });
+      setAdding(false);
+      loadVenues();
+      onChange(v.id);
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
   return (
     <Field label="Venue">
       <Select value={value} onChange={(e) => onChange(e.target.value)}>
@@ -783,14 +806,24 @@ function VenuePicker({
         ))}
       </Select>
       {adding ? (
-        <div className="mt-2 grid gap-2 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="The Fillmore" />
-          <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="San Francisco" />
-          <Input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="CA" />
-          <StudioButton variant="ghost" disabled={!name} onClick={addVenue}>
-            Add
-          </StudioButton>
-        </div>
+        placesEnabled ? (
+          <div className="mt-2">
+            <PlaceAutocomplete onSelect={addVenueFromPlace} />
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              Search and pick a venue — name, address, city/state, and map location fill in
+              automatically.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-2 grid gap-2 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="The Fillmore" />
+            <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="San Francisco" />
+            <Input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="CA" />
+            <StudioButton variant="ghost" disabled={!name} onClick={addVenue}>
+              Add
+            </StudioButton>
+          </div>
+        )
       ) : (
         <button onClick={() => setAdding(true)} className="mt-1.5 text-[13px] text-primary">
           + Add a venue

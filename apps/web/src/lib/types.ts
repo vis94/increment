@@ -13,6 +13,7 @@ export interface Venue {
   country: string;
   latitude: number | null;
   longitude: number | null;
+  googlePlaceId?: string | null;
 }
 
 export type AgeRestriction = 'ALL_AGES' | 'AGES_16_PLUS' | 'AGES_18_PLUS' | 'AGES_21_PLUS';

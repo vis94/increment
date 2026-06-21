@@ -45,6 +45,7 @@ export const venues = pgTable(
     country: char('country', { length: 2 }).notNull().default('US'), // ISO-3166-1 alpha-2
     latitude: doublePrecision('latitude'),
     longitude: doublePrecision('longitude'),
+    googlePlaceId: text('google_place_id'), // Google Places place_id when added via autocomplete
     timezone: text('timezone'), // IANA; convenience for auto-filling an event's timezone
     ...timestamps,
   },

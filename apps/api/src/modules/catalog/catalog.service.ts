@@ -60,6 +60,7 @@ export interface CreateVenueDto {
   country?: string | null; // ISO-3166-1 alpha-2; defaults to US
   latitude?: number | null;
   longitude?: number | null;
+  googlePlaceId?: string | null;
   timezone?: string | null;
 }
 export type UpdateVenueDto = Partial<CreateVenueDto>;
@@ -784,6 +785,7 @@ function venueValues(dto: Partial<CreateVenueDto>): Partial<VenueInsert> {
   if (dto.country !== undefined) v.country = normalizeCountry(dto.country);
   if (dto.latitude !== undefined) v.latitude = normalizeCoord(dto.latitude, 'latitude', 90);
   if (dto.longitude !== undefined) v.longitude = normalizeCoord(dto.longitude, 'longitude', 180);
+  if (dto.googlePlaceId !== undefined) v.googlePlaceId = emptyToNull(dto.googlePlaceId);
   if (dto.timezone !== undefined) v.timezone = emptyToNull(dto.timezone);
   return v;
 }

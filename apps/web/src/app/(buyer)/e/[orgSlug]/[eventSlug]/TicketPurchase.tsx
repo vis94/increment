@@ -7,6 +7,7 @@ import { Minus, Plus } from 'lucide-react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { formatCents } from '@/lib/money';
+import { US_STATES } from '@/lib/locations';
 import { getSessionId, trackFunnel } from '@/lib/funnel';
 import type { EventPage } from '@/lib/types';
 import { Button } from '@/components/ui/button';
@@ -176,7 +177,11 @@ function PurchaseUI({
             />
           ) : stripePromise ? (
             <Elements stripe={stripePromise} options={{ clientSecret: order.clientSecret }}>
-              <StripePayForm order={order} onSubmit={() => (submittedRef.current = true)} />
+              <StripePayForm
+                order={order}
+                billing={{ email: signedInEmail ?? email, state, postalCode }}
+                onSubmit={() => (submittedRef.current = true)}
+              />
             </Elements>
           ) : (
             <p className="text-sm text-destructive">
@@ -200,7 +205,9 @@ function PurchaseUI({
           return (
             <div
               key={t.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-border px-4 py-3"
+              className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 transition-colors ${
+                n > 0 ? 'border-foreground/40 bg-secondary/60' : 'border-border'
+              }`}
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -245,24 +252,30 @@ function PurchaseUI({
             />
           </div>
         )}
-        <div className="grid grid-cols-[1fr_72px_84px] gap-2">
+        <div className="grid grid-cols-[1fr_96px_82px] gap-2">
           <div className="grid gap-1.5">
             <Label htmlFor="promo">Promo</Label>
             <Input id="promo" value={code} onChange={(e) => setCode(e.target.value)} />
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="state">State</Label>
-            <Input
+            <select
               id="state"
-              placeholder="CA"
-              maxLength={2}
               value={state}
-              onChange={(e) => setState(e.target.value.toUpperCase())}
-            />
+              onChange={(e) => setState(e.target.value)}
+              className="flex h-10 w-full rounded-md border border-input bg-card px-2 text-sm text-foreground outline-none transition-colors focus-visible:border-ring"
+            >
+              <option value="">—</option>
+              {US_STATES.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.code}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="zip">ZIP</Label>
-            <Input id="zip" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} />
+            <Input id="zip" inputMode="numeric" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} />
           </div>
         </div>
       </div>
@@ -330,7 +343,15 @@ function Stepper({
   );
 }
 
-function StripePayForm({ order, onSubmit }: { order: OrderResult; onSubmit: () => void }) {
+function StripePayForm({
+  order,
+  billing,
+  onSubmit,
+}: {
+  order: OrderResult;
+  billing: { email: string | null; state: string; postalCode: string };
+  onSubmit: () => void;
+}) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -353,7 +374,23 @@ function StripePayForm({ order, onSubmit }: { order: OrderResult; onSubmit: () =
 
   return (
     <>
-      <PaymentElement />
+      <PaymentElement
+        options={{
+          defaultValues: {
+            billingDetails: {
+              email: billing.email ?? undefined,
+              address:
+                billing.state || billing.postalCode
+                  ? {
+                      country: 'US',
+                      state: billing.state || undefined,
+                      postal_code: billing.postalCode || undefined,
+                    }
+                  : undefined,
+            },
+          },
+        }}
+      />
       <Button className="mt-4 w-full" size="lg" disabled={busy || !stripe} onClick={pay}>
         {busy ? 'Processing…' : 'Pay now'}
       </Button>
