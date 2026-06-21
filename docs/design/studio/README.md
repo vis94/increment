@@ -132,6 +132,22 @@ In `docs/design/studio/`: `studio-events.html` (priority — shell + tabs), `stu
 (KPIs/home), `studio-orders.html` (orders + the net-new "Customer requests" panel).
 **TODO mockups:** team, reporting, settings, the event editor.
 
+## Planned feature — Spotify artist lineup (music events) [agreed 2026-06-19]
+The deferred **lineup/performers** Tier-2 feature, populated via Spotify (better for the music
+marketplace). **Yes it's feasible** — Spotify Web API gives artist name, images, genres, follower
+count, and a link; auth is server-side client-credentials (a free Spotify dev app → client id/secret).
+- **Schema:** new additive `event_performers` child table (`name, imageUrl, spotifyArtistId, genres,
+  spotifyUrl, sortOrder, headliner`). Manual entry works too (comedy/sports/speakers reuse it).
+- **Seam:** an `ArtistProvider` (Spotify adapter, server-side — keeps the secret off the client),
+  same pattern as Settlement/Storage/Mail. `GET /orgs/:id/artists/search?q=`; **falls back to
+  manual-only** when Spotify isn't configured.
+- **Organizer (Studio event editor):** a "Lineup" section — search Spotify, pick artists (auto-fills
+  photo/genres/link), reorder, mark headliners.
+- **Buyer (event page):** a "Lineup" block of artist cards (photo · genres · "View on Spotify"),
+  slots next to About/Location.
+- **Needs:** a Spotify developer app (user's creds, env-gated like our other seams) + Spotify
+  attribution/link-back per their Developer Policy (display their hotlinked image URLs, don't re-host).
+
 ## Reference material (LEARN FROM, then architect ours)
 The user captured many screenshots of the **Tixr organizer dashboard** to study its functionality
 and architect ours. Reference images live in `Tixr_images/` (e.g. `studio.jpg`, `creator page.jpg`,
