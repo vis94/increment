@@ -60,7 +60,7 @@ export function PlaceAutocomplete({
       .then(async (maps) => {
         placesRef.current = await maps.importLibrary('places');
       })
-      .catch(() => {});
+      .catch((e) => console.warn('[venue search] Google Maps failed to load:', e));
   }, []);
 
   useEffect(() => {
@@ -87,7 +87,10 @@ export function PlaceAutocomplete({
         });
         setSuggestions(res.suggestions ?? []);
         setOpen(true);
-      } catch {
+      } catch (e) {
+        // Surfaced so a misconfigured key (Places API New not enabled / referrer or API
+        // restriction) is debuggable — the Maps lib otherwise fails this call silently.
+        console.warn('[venue search] Places autocomplete request failed:', e);
         setSuggestions([]);
       }
     }, 220);
