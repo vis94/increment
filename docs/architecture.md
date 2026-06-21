@@ -726,6 +726,19 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-20 — **Phase 8 production-UI build-out + catalog features (merged to `main`).** Organizer
+  dark **Studio dashboard v1** (9 sections) + **Tier-1 "Pulse" reporting** (Recharts; new ordering
+  read endpoints `/reports/timeseries` + `/reports/ticket-type-sales` + `/orders/:id` + per-event
+  inventory `/events/summary` + `/orgs/:id/members`). **All surfaces migrated to the design system;
+  the entire `(legacy)` route group is deleted** (scanner → dark `(scan)`, admin → dark `(admin)`,
+  invite → `(studio)`). Fixed a **scanner service-worker** scope bug (it was caching the whole app
+  stale — now scoped to `/scan` + a self-heal guard). New catalog features: **venue Google-Places
+  autocomplete** (`venues.google_place_id`, migration `0013`); **event artist lineup** —
+  `event_performers` (migrations `0014`/`0015`), Spotify EMBED (paste-a-link, top-tracks player) +
+  the **full Spotify API** via a new env-gated **`ArtistProvider` seam** (`shared/artists`,
+  client-credentials, server-side; `GET /orgs/:id/artists/search`), enriching image/genres on add;
+  `NullArtistProvider` fallback keeps it manual-only when unconfigured (HR-2 clean — discovery reads
+  performers via the catalog seam). Env: `SPOTIFY_CLIENT_ID/SECRET`, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`.
 - 2026-06-20 — **Attendee demographics captured at signup (migration `0012`).** Refines the Phase-5
   data-collection plan (which earmarked demographics for the account profile): we now capture them
   **immediately after account creation** to maximize early, can't-backfill collection for analytics +

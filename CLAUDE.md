@@ -249,8 +249,21 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   - **Phase 6 is functionally complete.** Optional later polish: web forms for DSAR/Connect-reset (the
     APIs exist; admin can call them). (`IMPERSONATION_SECRET` must be set in the platform secret store
     before CS impersonation is used in prod.) **Next: Phase 7 — hardening & launch gates.**
-- **Phase 7 — Hardening & launch gates** — observability, DR/restore drill, load/soak test,
-  security review. See the plan for exit criteria and the pre-launch checklist.
+- **Phase 6 — Admin, support & trust tooling** — ✅ COMPLETE + merged + pushed.
+- **Phase 8 — Production UI / "Studio" design refresh** (branch `design-refresh`, mostly merged to
+  `main` + deployed) — the frontend overhaul. **Two themes:** buyer = light `.theme-buyer`, organizer =
+  dark `.theme-studio`. DONE: design-system foundation; light buyer surface (Discover/event/checkout/
+  account); dark organizer **Studio dashboard v1** (Overview/Events-tabs/Event-detail+ledger+lineup/
+  Orders/Reporting/Payouts/Team/Settings); **Tier-1 "Pulse" reporting** (Recharts); ALL surfaces on the
+  design system — the whole `(legacy)` route group is **deleted** (scanner→`(scan)`, admin→`(admin)`,
+  invite→`(studio)`); demographics-at-signup; **venue Google-Places autocomplete**; **Spotify artist
+  lineup** (embed + full API via an env-gated `ArtistProvider` seam). Remaining: buyer nav dead links,
+  WCAG 2.1 AA pass, ticket transfer, reporting Tier 2/3 (funnel/audience). Resume anchor:
+  `docs/design/studio/README.md` + memory `production-ui-phase` / `open-work-tracker`.
+- **Phase 9 — Enterprise hardening + SOC 2** (Flexworks-driven; absorbs old Phase 7) — full plan in
+  `docs/phase-9-enterprise-hardening.md` + memory `phase-9-enterprise-hardening`. Slices 9.0–9.5
+  (prod-hardening quick-wins, observability/IR, reliability/DR, security review, **SOC 2 Type II
+  program**, enterprise SSO). Planned; start the SOC 2 tool + 9.0 ASAP (audit window is the long pole).
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
