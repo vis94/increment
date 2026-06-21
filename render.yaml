@@ -32,6 +32,15 @@ services:
         sync: false # Phase 2 — Stripe test/live secret; set in the dashboard (HR-1: API only)
       - key: STRIPE_WEBHOOK_SECRET
         sync: false # Phase 2 — whsec_… from the Stripe Dashboard webhook endpoint for this URL
+      # Spotify artist-lineup search (catalog ArtistProvider seam). Set BOTH to turn on the Studio
+      # Lineup typeahead (search artists → click). Free app at developer.spotify.com → Client ID/
+      # Secret. UNSET ⇒ organizers add artists manually (paste a link) + the embed still plays.
+      # Server-side only (the secret never reaches the browser). No web rebuild needed — the Lineup
+      # tab checks GET /artists/config at runtime.
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
+      - key: SPOTIFY_CLIENT_SECRET
+        sync: false
       # Event image uploads (Phase 8). Set BOTH in the Render dashboard together so the API only
       # switches from the local-disk fallback to GCS once it has credentials (see
       # scripts/setup-gcs-images.sh):
