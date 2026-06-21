@@ -24,20 +24,49 @@ export interface PlaceResult {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-let mapsPromise: Promise<any> | null = null;
+let mapsReady: Promise<any> | null = null;
+// Uses Google's OFFICIAL inline bootstrap loader, which is what defines `google.maps.importLibrary`.
+// A plain `<script src=…/maps/api/js>` tag does NOT define importLibrary (that was the bug:
+// "e.importLibrary is not a function"). After the loader runs, importLibrary exists synchronously
+// and lazily loads the requested library (here, the new Places API).
 function loadMaps(): Promise<any> {
-  if (mapsPromise) return mapsPromise;
-  mapsPromise = new Promise((resolve, reject) => {
-    const w = window as any;
-    if (w.google?.maps) return resolve(w.google.maps);
-    const s = document.createElement('script');
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${KEY}&libraries=places&v=weekly&loading=async`;
-    s.async = true;
-    s.onload = () => resolve((window as any).google.maps);
-    s.onerror = () => reject(new Error('Failed to load Google Maps'));
-    document.head.appendChild(s);
-  });
-  return mapsPromise;
+  if (mapsReady) return mapsReady;
+  const w = window as any;
+  if (!w.google?.maps?.importLibrary) {
+    ((g: any) => {
+      let h: Promise<void> | undefined;
+      let a: HTMLScriptElement;
+      let k: string;
+      const p = 'The Google Maps JavaScript API';
+      const c = 'google';
+      const l = 'importLibrary';
+      const q = '__ib__';
+      const m = document;
+      let b: any = window;
+      b = b[c] || (b[c] = {});
+      const d = b.maps || (b.maps = {});
+      const r = new Set<string>();
+      const e = new URLSearchParams();
+      const u = () =>
+        h ||
+        (h = new Promise<void>((f, n) => {
+          a = m.createElement('script');
+          e.set('libraries', [...r].join(','));
+          for (k in g) e.set(k.replace(/[A-Z]/g, (t) => '_' + t[0].toLowerCase()), g[k]);
+          e.set('callback', c + '.maps.' + q);
+          a.src = `https://maps.${c}apis.com/maps/api/js?` + e;
+          d[q] = f;
+          a.onerror = () => (h = n(Error(p + ' could not load.')) as any);
+          a.nonce = (m.querySelector('script[nonce]') as HTMLScriptElement)?.nonce || '';
+          m.head.append(a);
+        }));
+      d[l]
+        ? console.warn(p + ' only loads once. Ignoring:', g)
+        : (d[l] = (f: string, ...n: any[]) => r.add(f) && u().then(() => d[l](f, ...n)));
+    })({ key: KEY, v: 'weekly' });
+  }
+  mapsReady = Promise.resolve(w.google.maps);
+  return mapsReady;
 }
 
 export function PlaceAutocomplete({
