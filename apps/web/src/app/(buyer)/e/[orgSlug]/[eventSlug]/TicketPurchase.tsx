@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, useUser } from '@clerk/nextjs';
-import { Minus, Plus } from 'lucide-react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { formatCents } from '@/lib/money';
@@ -13,16 +12,19 @@ import type { EventPage } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
 import { Money } from '@/components/Money';
 
 type GetToken = () => Promise<string | null>;
 
 // Checkout state machine (§7 from the buyer's seat) — logic identical to the original; only the
-// presentation is themed to the buyer design system:
+// presentation is themed to the Studio buyer design:
 //   select  → POST /api/holds (10-min hold)  → POST /api/orders (priced server-side, INV-5)
 //   pay     → Stripe PaymentElement confirm (card data never touches our servers)
 //   →       Stripe webhook finalizes the order (HR-5); /checkout/complete shows the outcome.
+//
+// Money-safety: the selection step shows only the client-side *subtotal*. The real service fee +
+// sales tax + total are computed by the server at order creation (INV-5) and shown at the payment
+// step — never a guessed fee in the UI.
 
 const STRIPE_PK = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const stripePromise = STRIPE_PK ? loadStripe(STRIPE_PK) : null;
@@ -31,6 +33,25 @@ interface OrderResult {
   orderId: string;
   clientSecret: string;
   amountCents: number;
+}
+
+function shortDate(iso: string | null, tz: string | null): string | null {
+  if (!iso) return null;
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: tz ?? 'UTC',
+  }).format(new Date(iso));
+}
+
+function timeOnly(iso: string | null, tz: string | null): string | null {
+  if (!iso) return null;
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: tz ?? 'UTC',
+  }).format(new Date(iso));
 }
 
 async function postJson<T>(path: string, body: unknown, token?: string | null): Promise<T> {
@@ -114,8 +135,25 @@ function PurchaseUI({
         .map((t) => ({ ticketTypeId: t.id, qty: qty[t.id] })),
     [event.ticketTypes, qty],
   );
+  const count = event.ticketTypes.reduce((s, t) => s + (qty[t.id] ?? 0), 0);
   const displaySubtotal = event.ticketTypes.reduce((s, t) => s + (qty[t.id] ?? 0) * t.priceCents, 0);
-  const allSoldOut = event.ticketTypes.every((t) => t.soldOut);
+  const allSoldOut = event.ticketTypes.length > 0 && event.ticketTypes.every((t) => t.soldOut);
+
+  // "From $X" — cheapest live ticket type (falls back to cheapest overall).
+  const live = event.ticketTypes.filter((t) => !t.soldOut);
+  const priceFrom = (live.length ? live : event.ticketTypes).reduce<number | null>(
+    (min, t) => (min == null ? t.priceCents : Math.min(min, t.priceCents)),
+    null,
+  );
+  // Truthful urgency — only when a live tier is genuinely low on stock.
+  const lowestAvail = live.reduce<number | null>(
+    (m, t) => (m == null ? t.available : Math.min(m, t.available)),
+    null,
+  );
+  const showUrgency = !allSoldOut && lowestAvail != null && lowestAvail <= 10;
+
+  const dateLabel = shortDate(event.startsAt, event.timezone);
+  const doorsLabel = timeOnly(event.doorsAt, event.timezone);
 
   async function startCheckout() {
     setBusy(true);
@@ -154,21 +192,26 @@ function PurchaseUI({
     }
   }
 
+  const cardClass =
+    'overflow-hidden rounded-[20px] border border-border bg-card shadow-[0_12px_40px_rgba(0,0,0,0.07)]';
+
   // ── Payment step ───────────────────────────────────────────────────────────
   if (order) {
     const isFake = order.clientSecret.includes('_secret_fake');
     return (
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-        <div className="flex items-baseline justify-between border-b border-border pb-4">
-          <span className="text-lg font-bold">Total</span>
-          <span className="text-lg font-bold">
-            <Money cents={order.amountCents} currency={event.currency} />
-          </span>
+      <div className={cardClass}>
+        <div className="border-b border-border px-6 py-5">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[15px] font-extrabold text-foreground">Total</span>
+            <span className="font-mono text-[22px] font-bold text-foreground">
+              <Money cents={order.amountCents} currency={event.currency} />
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Includes any discount, sales tax, and service fee — computed by the server.
+          </p>
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Includes any discount, sales tax, and service fee — computed by the server.
-        </p>
-        <div className="mt-5">
+        <div className="px-6 py-5">
           {isFake ? (
             <DevFakePayment
               order={order}
@@ -194,113 +237,218 @@ function PurchaseUI({
   }
 
   // ── Selection step ─────────────────────────────────────────────────────────
+  const monoLabel = 'font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground';
   return (
-    <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-      <h2 className="text-lg font-bold tracking-[-0.01em]">Tickets</h2>
-
-      <div className="mt-4 space-y-3">
-        {event.ticketTypes.map((t) => {
-          const max = Math.min(t.maxPerOrder ?? 8, t.available, 8);
-          const n = qty[t.id] ?? 0;
-          return (
-            <div
-              key={t.id}
-              className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 transition-colors ${
-                n > 0 ? 'border-foreground/40 bg-secondary/60' : 'border-border'
-              }`}
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold">{t.name}</span>
-                  {t.soldOut ? (
-                    <Badge variant="danger">Sold out</Badge>
-                  ) : (
-                    t.available <= 10 && <Badge variant="warning">{t.available} left</Badge>
-                  )}
-                </div>
-                <div className="font-mono text-sm text-muted-foreground">
-                  {t.priceCents === 0 ? 'Free' : formatCents(t.priceCents, t.currency)}
-                </div>
+    <div className="lg:w-[360px]">
+      <div className={cardClass}>
+        {/* HEADER — From price + date/doors + truthful urgency */}
+        <div className="border-b border-border px-6 py-5">
+          <div className="flex items-baseline justify-between gap-3">
+            <div>
+              <div className={`${monoLabel} mb-1.5`}>From</div>
+              <div className="text-[32px] font-extrabold leading-none tracking-[-0.02em] text-foreground">
+                {priceFrom == null ? '—' : priceFrom === 0 ? 'Free' : formatCents(priceFrom, event.currency)}
               </div>
-              <Stepper
-                value={n}
-                max={max}
-                disabled={t.soldOut}
-                onChange={(v) => setQty((q) => ({ ...q, [t.id]: v }))}
-              />
             </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-5 space-y-3">
-        {signedInEmail ? (
-          <div className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm">
-            <span className="text-muted-foreground">Tickets sent to </span>
-            <span className="font-semibold">{signedInEmail}</span>
+            {(dateLabel || doorsLabel) && (
+              <div className="text-right">
+                {dateLabel && (
+                  <div className="font-mono text-[11px] tracking-[0.06em] text-muted-foreground">
+                    {dateLabel}
+                  </div>
+                )}
+                {doorsLabel && (
+                  <div className="font-mono text-[11px] tracking-[0.06em] text-muted-foreground">
+                    Doors {doorsLabel}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="grid gap-1.5">
-            <Label htmlFor="email">Email — tickets are sent here</Label>
-            <Input
-              id="email"
-              type="email"
-              required
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-        )}
-        <div className="grid grid-cols-[1fr_96px_82px] gap-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="promo">Promo</Label>
-            <Input id="promo" value={code} onChange={(e) => setCode(e.target.value)} />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="state">State</Label>
-            <select
-              id="state"
-              value={state}
-              onChange={(e) => setState(e.target.value)}
-              className="flex h-10 w-full rounded-md border border-input bg-card px-2 text-sm text-foreground outline-none transition-colors focus-visible:border-ring"
-            >
-              <option value="">—</option>
-              {US_STATES.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.code}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="zip">ZIP</Label>
-            <Input id="zip" inputMode="numeric" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} />
-          </div>
+          {showUrgency && (
+            <div className="mt-3.5 flex items-center gap-2 rounded-[10px] border border-accent/40 bg-accent/10 px-3 py-2.5">
+              <span className="size-[7px] shrink-0 rounded-full bg-accent" />
+              <span className="text-[13px] font-semibold text-accent-foreground">
+                Selling fast — only {lowestAvail} left at one tier
+              </span>
+            </div>
+          )}
         </div>
-      </div>
 
-      {displaySubtotal > 0 && (
-        <div className="mt-4 flex items-baseline justify-between border-t border-border pt-4">
-          <span className="text-muted-foreground">Subtotal</span>
-          <span className="font-bold">
-            <Money cents={displaySubtotal} currency={event.currency} />
+        {/* TICKET TIERS */}
+        <div className="flex items-center justify-between px-[18px] pt-3.5">
+          <span className={monoLabel}>Select tickets</span>
+          <span className="font-mono text-[11px] tracking-[0.04em] text-muted-foreground">
+            {event.ticketTypes.length} {event.ticketTypes.length === 1 ? 'type' : 'types'}
           </span>
         </div>
-      )}
+        <div className="flex max-h-[296px] flex-col gap-2.5 overflow-y-auto px-[18px] pb-4 pt-3">
+          {event.ticketTypes.map((t) => {
+            const max = Math.min(t.maxPerOrder ?? 8, t.available, 8);
+            const n = qty[t.id] ?? 0;
+            const on = n > 0;
+            const leftLabel = t.soldOut
+              ? 'Sold out'
+              : t.available <= 10
+                ? `${t.available} left`
+                : 'Available';
+            return (
+              <div
+                key={t.id}
+                className={`rounded-[14px] border px-4 py-3.5 transition-colors ${
+                  on ? 'border-accent bg-accent/[0.06]' : 'border-border bg-card'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-bold text-foreground">{t.name}</div>
+                    {t.description && (
+                      <div className="mt-0.5 text-[12.5px] leading-snug text-muted-foreground">
+                        {t.description}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-[16px] font-extrabold text-foreground">
+                    {t.priceCents === 0 ? 'Free' : formatCents(t.priceCents, t.currency)}
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center justify-between">
+                  <span className="font-mono text-[11px] tracking-[0.04em] text-muted-foreground">
+                    {leftLabel}
+                  </span>
+                  <Stepper
+                    value={n}
+                    max={max}
+                    disabled={t.soldOut}
+                    onChange={(v) => setQty((q) => ({ ...q, [t.id]: v }))}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
 
-      <Button
-        className="mt-4 w-full"
-        size="lg"
-        disabled={busy || lines.length === 0 || (!signedInEmail && !email) || allSoldOut}
-        onClick={startCheckout}
+        {/* BUYER DETAILS (required for guest checkout + sales-tax calc) */}
+        <div className="space-y-3 px-6 pb-1">
+          {signedInEmail ? (
+            <div className="rounded-xl border border-border bg-secondary/60 px-4 py-3 text-sm">
+              <span className="text-muted-foreground">Tickets sent to </span>
+              <span className="font-semibold text-foreground">{signedInEmail}</span>
+            </div>
+          ) : (
+            <div className="grid gap-1.5">
+              <Label htmlFor="email">Email — tickets are sent here</Label>
+              <Input
+                id="email"
+                type="email"
+                required
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+          )}
+          <div className="grid grid-cols-[1fr_96px_82px] gap-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="promo">Promo</Label>
+              <Input id="promo" value={code} onChange={(e) => setCode(e.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="state">State</Label>
+              <select
+                id="state"
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+                className="flex h-10 w-full rounded-md border border-input bg-card px-2 text-sm text-foreground outline-none transition-colors focus-visible:border-ring"
+              >
+                <option value="">—</option>
+                {US_STATES.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="zip">ZIP</Label>
+              <Input
+                id="zip"
+                inputMode="numeric"
+                value={postalCode}
+                onChange={(e) => setPostalCode(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* SUMMARY + CTA */}
+        <div className="px-6 pb-6 pt-2">
+          <div className="flex items-center justify-between py-2.5">
+            <span className="text-sm text-muted-foreground">
+              {count > 0 ? `${count} ${count === 1 ? 'ticket' : 'tickets'}` : 'No tickets selected'}
+            </span>
+            <span className="font-mono text-sm font-semibold text-foreground">
+              <Money cents={displaySubtotal} currency={event.currency} />
+            </span>
+          </div>
+          <div className="flex items-center justify-between border-t border-border pt-2.5">
+            <span className="text-[13px] text-muted-foreground">Taxes &amp; service fee</span>
+            <span className="text-[13px] text-muted-foreground">Calculated at checkout</span>
+          </div>
+
+          <Button
+            className="mt-4 w-full rounded-full"
+            size="lg"
+            disabled={busy || lines.length === 0 || (!signedInEmail && !email) || allSoldOut}
+            onClick={startCheckout}
+          >
+            {allSoldOut ? 'Sold out' : busy ? 'Reserving…' : 'Get tickets'}
+          </Button>
+
+          <div className="mt-3.5 flex items-center justify-center gap-1.5">
+            <span className="size-[5px] rounded-full bg-accent" />
+            <span className="font-mono text-[11px] tracking-[0.04em] text-muted-foreground">
+              Mobile tickets · transfer anytime · secure checkout
+            </span>
+          </div>
+          {error && <p className="mt-3 text-center text-sm text-destructive">{error}</p>}
+        </div>
+      </div>
+
+      <ShareRow title={event.title} />
+    </div>
+  );
+}
+
+function ShareRow({ title }: { title: string }) {
+  const [copied, setCopied] = useState(false);
+  async function share() {
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch {
+        /* user cancelled — fall through to copy */
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* ignore */
+    }
+  }
+  return (
+    <div className="mt-3.5">
+      <button
+        type="button"
+        onClick={share}
+        className="w-full rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-secondary"
       >
-        {allSoldOut ? 'Sold out' : busy ? 'Reserving…' : 'Get tickets'}
-      </Button>
-      <p className="mt-2 text-center text-xs text-muted-foreground">
-        Tickets are held for 10 minutes while you pay.
-      </p>
-      {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+        {copied ? 'Link copied ✓' : 'Share this event'}
+      </button>
     </div>
   );
 }
@@ -317,9 +465,9 @@ function Stepper({
   onChange: (v: number) => void;
 }) {
   const btn =
-    'flex size-8 items-center justify-center rounded-full border border-border text-foreground transition-colors hover:bg-secondary disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-3.5';
+    'flex size-[30px] items-center justify-center rounded-lg border border-border text-[18px] leading-none text-foreground transition-colors hover:bg-secondary disabled:opacity-40 disabled:hover:bg-transparent';
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex shrink-0 items-center gap-3">
       <button
         type="button"
         aria-label="Decrease"
@@ -327,9 +475,11 @@ function Stepper({
         disabled={disabled || value <= 0}
         onClick={() => onChange(Math.max(0, value - 1))}
       >
-        <Minus />
+        −
       </button>
-      <span className="w-5 text-center text-sm font-semibold tabular-nums">{value}</span>
+      <span className="min-w-4 text-center text-[16px] font-extrabold tabular-nums text-foreground">
+        {value}
+      </span>
       <button
         type="button"
         aria-label="Increase"
@@ -337,7 +487,7 @@ function Stepper({
         disabled={disabled || value >= max}
         onClick={() => onChange(Math.min(max, value + 1))}
       >
-        <Plus />
+        +
       </button>
     </div>
   );
@@ -391,7 +541,7 @@ function StripePayForm({
           },
         }}
       />
-      <Button className="mt-4 w-full" size="lg" disabled={busy || !stripe} onClick={pay}>
+      <Button className="mt-4 w-full rounded-full" size="lg" disabled={busy || !stripe} onClick={pay}>
         {busy ? 'Processing…' : 'Pay now'}
       </Button>
       {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
@@ -441,7 +591,7 @@ function DevFakePayment({
         Dev mode: the API is running the Fake settlement provider (no Stripe keys), so there is no
         real payment form.
       </p>
-      <Button className="mt-3 w-full" size="lg" disabled={busy} onClick={simulate}>
+      <Button className="mt-3 w-full rounded-full" size="lg" disabled={busy} onClick={simulate}>
         {busy ? 'Simulating…' : 'Simulate successful payment (dev only)'}
       </Button>
       {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
