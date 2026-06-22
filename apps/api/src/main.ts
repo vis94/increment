@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import './instrument'; // Sentry — must load before NestFactory/http so instrumentation can patch it
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';

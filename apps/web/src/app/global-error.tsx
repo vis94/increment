@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import * as Sentry from '@sentry/nextjs';
 import { isChunkLoadError, maybeReloadForChunk } from '@/lib/chunk-recovery';
 
 // App-wide error boundary (covers every surface — buyer, studio, legacy — including their root
@@ -17,9 +18,12 @@ export default function GlobalError({
   const isChunkError = isChunkLoadError(error);
 
   useEffect(() => {
+    // Report root-level render errors to Sentry (no-op without the DSN). Skip stale-chunk errors —
+    // those are an expected post-deploy condition we self-heal via reload, not a real bug.
+    if (!isChunkError) Sentry.captureException(error);
     console.error('App error:', error);
     maybeReloadForChunk(error);
-  }, [error]);
+  }, [error, isChunkError]);
 
   return (
     <html lang="en">

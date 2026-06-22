@@ -1,4 +1,5 @@
 /** @type {import('next').NextConfig} */
+import { withSentryConfig } from '@sentry/nextjs';
 
 // The browser talks to our NestJS API through a same-origin /api/* rewrite — no CORS, no
 // exposed API origin, and the same shape locally (API on :3000) and on Vercel (API_URL set
@@ -11,4 +12,12 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+// Sentry wrapping is inert at runtime without the DSN; at build time it only uploads source maps
+// when SENTRY_AUTH_TOKEN is present (deferred follow-up) — otherwise it no-ops, so the build is
+// unaffected when unconfigured.
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+});

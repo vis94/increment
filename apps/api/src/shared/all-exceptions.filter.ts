@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import * as Sentry from '@sentry/node';
 import { DomainError } from './errors';
 
 // Phase 9.0 — global exception filter. One consistent error envelope, and — critically — no
@@ -46,9 +47,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
 
-    // Everything else is unexpected: log the real error (stack included) for ops, return a
-    // generic envelope so no internals reach the client. Pass the stack string explicitly —
-    // Nest's Logger.error treats its 2nd arg as the trace, so an Error object wouldn't print.
+    // Everything else is unexpected: report to Sentry (no-op without SENTRY_DSN), log the real
+    // error (stack included) for ops, and return a generic envelope so no internals reach the
+    // client. Only these unknown errors go to Sentry — expected 4xx (validation/not-found/conflict)
+    // are deliberately NOT sent, to keep the signal clean. Pass the stack string explicitly: Nest's
+    // Logger.error treats its 2nd arg as the trace, so an Error object wouldn't print.
+    Sentry.captureException(exception);
     this.log.error(
       `Unhandled error on ${req.method} ${req.url}`,
       exception instanceof Error ? exception.stack : String(exception),
