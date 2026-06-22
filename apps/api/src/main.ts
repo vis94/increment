@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { configureHardening } from './shared/http-hardening';
 import { localUploadsDir } from './shared/storage/local-storage.provider';
 
 async function bootstrap() {
@@ -11,6 +12,10 @@ async function bootstrap() {
   // verified against them (HR-5) — the parsed JSON body is still available for other routes.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   app.enableShutdownHooks(); // graceful drain on SIGTERM (rolling deploys)
+
+  // Phase 9.0 — security headers, CORS allowlist, trust-proxy, body-size limits (preserving the
+  // webhook raw body). Global ValidationPipe + exception filter are wired in AppModule.
+  configureHardening(app);
 
   // Serve locally-uploaded files (LocalStorageProvider, dev/tests) at /uploads. In prod the
   // GcsStorageProvider returns GCS URLs instead, so this just serves an empty dir — harmless.

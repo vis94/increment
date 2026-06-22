@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { Module, ValidationPipe } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { AllExceptionsFilter } from './shared/all-exceptions.filter';
 import { StorageModule } from './shared/storage/storage.module';
 import { DbModule } from './db/db.module';
 import { HealthModule } from './modules/health/health.module';
@@ -37,6 +38,16 @@ import { PermissionsGuard } from './modules/identity/permissions.guard';
     SupportModule,
   ],
   providers: [
+    // Consistent error envelope + no stack/PII leakage to clients (Phase 9.0).
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    // Global input validation/transform (Phase 9.0). `whitelist` strips unknown props once a
+    // route uses a class-validator DTO; it's a no-op for the existing inline-typed bodies, so
+    // this is safe to enable now and DTOs are adopted incrementally. `forbidNonWhitelisted` is
+    // deliberately NOT set yet — flip it on once every endpoint has a DTO.
+    {
+      provide: APP_PIPE,
+      useValue: new ValidationPipe({ transform: true, whitelist: true }),
+    },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
