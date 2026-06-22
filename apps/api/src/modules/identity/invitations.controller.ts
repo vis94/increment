@@ -86,5 +86,5 @@ export class InvitationsController {
 }
 
 function clientIp(req: RequestWithPrincipal): string | null {
-  return (req.headers['x-forwarded-for'] as string | undefined) ?? req.ip ?? null;
+  return req.ip ?? null /* de-spoofed via trust proxy (9.0a) */;
 }

@@ -1,5 +1,6 @@
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { auditLog } from '../db/schema/audit';
+import { getRequestContext } from './request-context';
 
 type AnyDb = PgDatabase<any, any, any>;
 
@@ -16,9 +17,14 @@ export interface AuditEntry {
   organizationId?: string | null; // tenant scope, where applicable (INV-3)
   metadata?: Record<string, unknown>; // before/after, amounts, reason, request context
   ip?: string | null;
+  userAgent?: string | null;
 }
 
 export async function recordAudit(db: AnyDb, entry: AuditEntry): Promise<void> {
+  // Fall back to the ambient request context (set by requestContextMiddleware) so every privileged
+  // action gets its origin recorded without each caller threading it. An explicit value still wins;
+  // worker/system actions have no request context (→ null), which is correct.
+  const ctx = getRequestContext();
   await db.insert(auditLog).values({
     action: entry.action,
     actorUserId: entry.actorUserId ?? null,
@@ -27,6 +33,7 @@ export async function recordAudit(db: AnyDb, entry: AuditEntry): Promise<void> {
     targetId: entry.targetId,
     organizationId: entry.organizationId ?? null,
     metadata: entry.metadata,
-    ip: entry.ip ?? null,
+    ip: entry.ip ?? ctx?.ip ?? null,
+    userAgent: entry.userAgent ?? ctx?.userAgent ?? null,
   });
 }

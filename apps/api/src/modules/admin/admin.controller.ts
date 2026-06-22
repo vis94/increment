@@ -134,7 +134,7 @@ export class AdminController {
 }
 
 function clientIp(req: RequestWithPrincipal): string | null {
-  return (req.headers['x-forwarded-for'] as string | undefined) ?? req.ip ?? null;
+  return req.ip ?? null /* de-spoofed via trust proxy (9.0a) */;
 }
 
 // Fee fields: omitted ⇒ leave as-is is NOT supported (PATCH sets the whole fee config); an

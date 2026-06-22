@@ -6,6 +6,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { configureHardening } from './shared/http-hardening';
+import { requestContextMiddleware } from './shared/request-context';
 import { localUploadsDir } from './shared/storage/local-storage.provider';
 
 async function bootstrap() {
@@ -17,6 +18,10 @@ async function bootstrap() {
   // Phase 9.0 — security headers, CORS allowlist, trust-proxy, body-size limits (preserving the
   // webhook raw body). Global ValidationPipe + exception filter are wired in AppModule.
   configureHardening(app);
+
+  // Per-request context (de-spoofed IP + user-agent) for the INV-9 audit log. After hardening so
+  // `trust proxy` is applied when it reads req.ip.
+  app.use(requestContextMiddleware);
 
   // Serve locally-uploaded files (LocalStorageProvider, dev/tests) at /uploads. In prod the
   // GcsStorageProvider returns GCS URLs instead, so this just serves an empty dir — harmless.
