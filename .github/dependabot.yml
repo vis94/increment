@@ -1,0 +1,21 @@
+# Phase 9.0 — automated dependency updates. Weekly PRs for npm deps + GitHub Actions, grouped to
+# keep PR noise low. Security updates come through automatically regardless of schedule. This is
+# how the allowlisted advisories (see audit-ci.jsonc) get their real fixes proposed over time.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      # Batch low-risk patch/minor bumps into one PR; majors come individually for review.
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

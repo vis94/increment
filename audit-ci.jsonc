@@ -1,0 +1,17 @@
+{
+  // Phase 9.0 — supply-chain gate. CI fails on HIGH or CRITICAL advisories (npm audit via
+  // audit-ci). Moderate/low are surfaced by Dependabot PRs, not used to block merges.
+  "high": true,
+  "critical": true,
+  // Reviewed, temporarily-accepted advisories. Every entry MUST carry a rationale and a tracked
+  // remediation — this is risk acceptance with a paper trail, not silencing. Revisit on each PR.
+  "allowlist": [
+    // Drizzle ORM SQL injection via improperly-escaped SQL IDENTIFIERS (column/table names).
+    // Real exposure in this codebase is ~nil: every identifier is static + schema-defined; user
+    // input only ever reaches Drizzle as PARAMETERIZED values, never as identifiers. The fix
+    // (drizzle-orm 0.45.x) is a BREAKING upgrade on the money/inventory query path, so it gets its
+    // own tested PR (run the parallel-oversell test) rather than riding this CI-config change.
+    // Tracked in memory open-work-tracker ("drizzle-orm upgrade").
+    "GHSA-gpj5-g38j-94v9"
+  ]
+}

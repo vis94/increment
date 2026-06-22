@@ -1,0 +1,20 @@
+# Phase 9.0 — secret scanning. Fails the build if a credential is committed (defense against the
+# one mistake that's hardest to undo once pushed). Free for this personal repo — no license needed.
+name: gitleaks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history so historical commits are scanned too
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
