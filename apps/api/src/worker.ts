@@ -57,8 +57,8 @@ async function main() {
         await fn();
         Sentry.captureCheckIn({ checkInId, monitorSlug, status: 'ok' });
       } catch (err) {
+        Sentry.captureException(err); // capture details first, then mark the monitor failed
         Sentry.captureCheckIn({ checkInId, monitorSlug, status: 'error' });
-        Sentry.captureException(err);
         throw err;
       }
     };

@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
+import { sentryTracesSampleRate } from './lib/sentry-sample-rate';
 
 // Sentry for the Next.js server runtime (App Router server components / route handlers).
 // No-op without the DSN — same seam pattern as the API. The DSN is the public client DSN
@@ -8,7 +9,7 @@ if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
     dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
     environment: process.env.NODE_ENV,
     release: process.env.NEXT_PUBLIC_SENTRY_RELEASE ?? process.env.VERCEL_GIT_COMMIT_SHA,
-    tracesSampleRate: Number(process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE ?? '0.1'),
+    tracesSampleRate: sentryTracesSampleRate(),
     sendDefaultPii: false, // money + PII app — don't auto-attach request data
   });
 }
