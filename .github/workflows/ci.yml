@@ -63,3 +63,23 @@ jobs:
         env:
           PARALLEL_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node --import tsx --test src/modules/ordering/oversell.parallel.test.ts
+
+  # Supply-chain: fail on high/critical dependency advisories (audit-ci, allowlist in
+  # audit-ci.jsonc with documented rationale). Dependabot (.github/dependabot.yml) handles upgrades
+  # and gitleaks (separate workflow) handles secret scanning. SAST (CodeQL) is deferred — it needs
+  # GitHub Advanced Security on a private repo; track via a GHAS-free SAST (Semgrep CLI) instead.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install
+        run: npm ci
+
+      - name: Dependency audit (high/critical fail the build)
+        run: npx audit-ci --config audit-ci.jsonc
