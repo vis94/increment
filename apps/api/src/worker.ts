@@ -1,4 +1,7 @@
 import 'dotenv/config';
+import './instrument'; // Sentry — load before the queue/db modules so instrumentation can patch them
+import * as Sentry from '@sentry/node';
+import type PgBoss from 'pg-boss';
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { createBoss, PgBossQueue } from './shared/queue/pg-boss.queue';
@@ -24,8 +27,41 @@ async function main() {
   const db = createDb();
   const boss = await createBoss();
 
-  boss.on('error', (err) => log.error('pg-boss error', err as Error));
+  boss.on('error', (err) => {
+    log.error('pg-boss error', err as Error);
+    Sentry.captureException(err);
+  });
   await boss.start();
+
+  // Report a job handler's failures to Sentry (no-op without SENTRY_DSN) before re-throwing, so
+  // pg-boss still retries. Without this, a failing money/delivery job (issue-tickets, refunds…)
+  // would only show up in the worker's stdout buffer.
+  const captured =
+    <T>(fn: PgBoss.WorkHandler<T>): PgBoss.WorkHandler<T> =>
+    async (jobs) => {
+      try {
+        return await fn(jobs);
+      } catch (err) {
+        Sentry.captureException(err);
+        throw err;
+      }
+    };
+
+  // Scheduled jobs additionally send Sentry cron check-ins, so a sweeper that silently stops
+  // running pages us — a stalled hold-sweeper means held inventory never returns to AVAILABLE.
+  const monitored =
+    (monitorSlug: string, fn: () => Promise<void>) =>
+    async (): Promise<void> => {
+      const checkInId = Sentry.captureCheckIn({ monitorSlug, status: 'in_progress' });
+      try {
+        await fn();
+        Sentry.captureCheckIn({ checkInId, monitorSlug, status: 'ok' });
+      } catch (err) {
+        Sentry.captureCheckIn({ checkInId, monitorSlug, status: 'error' });
+        Sentry.captureException(err);
+        throw err;
+      }
+    };
 
   // pg-boss v10 requires each queue to exist before work/schedule/send (older versions
   // auto-created them; the schedule table has an FK to queue(name)). createQueue is
@@ -35,18 +71,24 @@ async function main() {
   }
 
   // §7.5 — release expired (still-ACTIVE) holds back to AVAILABLE, every minute.
-  await boss.work(JOB.SWEEP_HOLDS, async () => {
-    const { released } = await releaseExpiredHolds(db);
-    if (released > 0) log.log(`Released ${released} expired hold(s)`);
-  });
+  await boss.work(
+    JOB.SWEEP_HOLDS,
+    monitored('sweep-holds', async () => {
+      const { released } = await releaseExpiredHolds(db);
+      if (released > 0) log.log(`Released ${released} expired hold(s)`);
+    }),
+  );
   await boss.schedule(JOB.SWEEP_HOLDS, '* * * * *');
 
   // §6 — reclaim RESERVED holds whose payment window lapsed without the order being PAID
   // (abandoned / failed checkout), returning inventory to AVAILABLE. Every minute.
-  await boss.work(JOB.SWEEP_RESERVATIONS, async () => {
-    const { released } = await releaseAbandonedReservations(db);
-    if (released > 0) log.log(`Reclaimed ${released} abandoned reservation(s)`);
-  });
+  await boss.work(
+    JOB.SWEEP_RESERVATIONS,
+    monitored('sweep-reservations', async () => {
+      const { released } = await releaseAbandonedReservations(db);
+      if (released > 0) log.log(`Reclaimed ${released} abandoned reservation(s)`);
+    }),
+  );
   await boss.schedule(JOB.SWEEP_RESERVATIONS, '* * * * *');
 
   // HR-6 relay — drain the transactional outbox into the queue. Domain transactions enqueue
@@ -60,7 +102,10 @@ async function main() {
       .then(({ sent }) => {
         if (sent > 0) log.log(`Relayed ${sent} outbox job(s)`);
       })
-      .catch((err) => log.error('outbox relay error', err as Error))
+      .catch((err) => {
+        log.error('outbox relay error', err as Error);
+        Sentry.captureException(err);
+      })
       .finally(() => {
         draining = false;
       });
@@ -71,60 +116,75 @@ async function main() {
   // so pg-boss at-least-once delivery + outbox retries never double-issue. GCP KMS in prod,
   // LocalDevSigner otherwise (createTicketSigner).
   const signer = createTicketSigner();
-  await boss.work(JOB.ISSUE_TICKETS, async (jobs) => {
-    for (const job of jobs) {
-      const { orderId } = job.data as { orderId: string };
-      const { issued } = await issueTicketsForOrder(db, signer, { orderId });
-      if (issued > 0) log.log(`Issued ${issued} ticket(s) for order ${orderId}`);
-    }
-  });
+  await boss.work(
+    JOB.ISSUE_TICKETS,
+    captured(async (jobs) => {
+      for (const job of jobs) {
+        const { orderId } = job.data as { orderId: string };
+        const { issued } = await issueTicketsForOrder(db, signer, { orderId });
+        if (issued > 0) log.log(`Issued ${issued} ticket(s) for order ${orderId}`);
+      }
+    }),
+  );
 
   // F10 — revoke an order's tickets after a full refund/cancellation, so they're rejected at the
   // door (revocation-list sync). Idempotent (revoked_at IS NULL guard); enqueued transactionally
   // with the order → REFUNDED write (HR-6).
-  await boss.work(JOB.REVOKE_TICKETS, async (jobs) => {
-    for (const job of jobs) {
-      const { orderId, organizationId } = job.data as { orderId: string; organizationId: string };
-      const { revoked } = await revokeTicketsForOrder(db, { orderId, organizationId });
-      if (revoked > 0) log.log(`Revoked ${revoked} ticket(s) for order ${orderId}`);
-    }
-  });
+  await boss.work(
+    JOB.REVOKE_TICKETS,
+    captured(async (jobs) => {
+      for (const job of jobs) {
+        const { orderId, organizationId } = job.data as { orderId: string; organizationId: string };
+        const { revoked } = await revokeTicketsForOrder(db, { orderId, organizationId });
+        if (revoked > 0) log.log(`Revoked ${revoked} ticket(s) for order ${orderId}`);
+      }
+    }),
+  );
 
   // F10 — when an event is cancelled, fully refund every paid order (which revokes its tickets).
   // Enqueued by catalog.cancelEvent (HR-6); idempotent + retried per-order via the Stripe key.
   const settlement = createSettlementProvider();
-  await boss.work(JOB.CANCEL_EVENT_REFUNDS, async (jobs) => {
-    for (const job of jobs) {
-      const { eventId, organizationId, actorUserId } = job.data as {
-        eventId: string;
-        organizationId: string;
-        actorUserId: string;
-      };
-      const { refunded } = await refundCancelledEventOrders(db, settlement, { eventId, organizationId, actorUserId });
-      if (refunded > 0) log.log(`Refunded ${refunded} order(s) for cancelled event ${eventId}`);
-    }
-  });
+  await boss.work(
+    JOB.CANCEL_EVENT_REFUNDS,
+    captured(async (jobs) => {
+      for (const job of jobs) {
+        const { eventId, organizationId, actorUserId } = job.data as {
+          eventId: string;
+          organizationId: string;
+          actorUserId: string;
+        };
+        const { refunded } = await refundCancelledEventOrders(db, settlement, { eventId, organizationId, actorUserId });
+        if (refunded > 0) log.log(`Refunded ${refunded} order(s) for cancelled event ${eventId}`);
+      }
+    }),
+  );
 
   // Emails the buyer their receipt + ticket QR codes. Chained by issue-tickets (so the QRs
   // exist), idempotent on (order, kind). Resend in prod, console logger otherwise.
   const mail = createMailProvider();
-  await boss.work(JOB.SEND_CONFIRMATION, async (jobs) => {
-    for (const job of jobs) {
-      const { orderId } = job.data as { orderId: string };
-      const { sent } = await sendOrderConfirmation(db, mail, { orderId });
-      if (sent) log.log(`Sent order confirmation for ${orderId}`);
-    }
-  });
+  await boss.work(
+    JOB.SEND_CONFIRMATION,
+    captured(async (jobs) => {
+      for (const job of jobs) {
+        const { orderId } = job.data as { orderId: string };
+        const { sent } = await sendOrderConfirmation(db, mail, { orderId });
+        if (sent) log.log(`Sent order confirmation for ${orderId}`);
+      }
+    }),
+  );
 
   // Emails an org-invitation claim link (Phase 6 team management / admin onboarding). Enqueued
   // in-tx with the invitation; skips if the invite is no longer pending.
-  await boss.work(JOB.SEND_INVITATION, async (jobs) => {
-    for (const job of jobs) {
-      const { invitationId } = job.data as { invitationId: string };
-      const { sent } = await sendInvitationEmail(db, mail, { invitationId });
-      if (sent) log.log(`Sent invitation email for ${invitationId}`);
-    }
-  });
+  await boss.work(
+    JOB.SEND_INVITATION,
+    captured(async (jobs) => {
+      for (const job of jobs) {
+        const { invitationId } = job.data as { invitationId: string };
+        const { sent } = await sendInvitationEmail(db, mail, { invitationId });
+        if (sent) log.log(`Sent invitation email for ${invitationId}`);
+      }
+    }),
+  );
 
   log.log('Worker started');
 
@@ -132,6 +192,7 @@ async function main() {
     log.log('Worker shutting down');
     clearInterval(relay);
     await boss.stop();
+    await Sentry.close(2000); // flush buffered events before exit
     process.exit(0);
   };
   process.on('SIGTERM', shutdown);
