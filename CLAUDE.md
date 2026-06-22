@@ -274,9 +274,11 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     check-ins across API/worker/web behind the `SENTRY_DSN`/`NEXT_PUBLIC_SENTRY_DSN` seam; only
     unexpected 500s sent; worker money-job failures captured; `release`=git SHA; `sendDefaultPii:false`.
     DSN set on Render+Vercel. Deferred: `SENTRY_AUTH_TOKEN` (source maps), beforeSend scrubber, per-env DSNs.
-  - **Remaining 9.0:** edge WAF + locked origin (needs Cloudflare acct), rollback runbook, CI
-    supply-chain scans (npm audit/Dependabot/gitleaks/CodeQL — code-only), IP on the INV-9 audit log
-    (code-only). Then 9.6 money-safety.
+  - **9.0c — supply-chain scanning ✅ DONE (merged, PR #10 `2850573`):** audit-ci (high/critical gate +
+    allowlist), Dependabot, gitleaks (CLI). Fixed multer DoS (override); Drizzle SQLi allowlisted +
+    tracked. CodeQL/SAST deferred (private repo needs GHAS — use Semgrep CLI later).
+  - **Remaining 9.0:** edge WAF + locked origin (**deferred — needs Cloudflare acct + final domain**),
+    rollback runbook, IP on the INV-9 audit log (code-only). Then 9.6 money-safety.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)

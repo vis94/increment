@@ -726,6 +726,14 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-22 — **Phase 9.0c supply-chain scanning (merged to `main`, PR #10).** CI now fails on
+  high/critical npm advisories via **audit-ci** (`audit-ci.jsonc`, documented allowlist); **Dependabot**
+  opens weekly grouped update PRs; **gitleaks** (plain CLI, GHAS-independent) blocks committed secrets.
+  Fixed the **multer DoS** highs via a root `overrides: multer ^2.2.0`. The **Drizzle SQLi** advisory
+  (GHSA-gpj5-g38j-94v9) is allowlisted with rationale (near-nil exposure — identifiers static, values
+  parameterized) and tracked for a dedicated breaking-upgrade PR. **CodeQL/SAST deferred:** repo is
+  private without GitHub Advanced Security, so GitHub-native code scanning is unavailable — revisit with
+  a GHAS-free SAST (Semgrep CLI) or if the repo goes public.
 - 2026-06-22 — **Phase 9.0b Sentry error tracking + tracing (merged to `main`, PR #8).** Error
   monitoring + sampled tracing + cron monitoring across API, worker, and web, behind the
   `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` seam (no-op when unset). API + worker share
