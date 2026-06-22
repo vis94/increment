@@ -726,6 +726,15 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-22 — **Phase 9.0d audit-log IP + user-agent (merged to `main`, PR #23).** INV-9 forensics:
+  an **AsyncLocalStorage** request context (`shared/request-context.ts`, `requestContextMiddleware`
+  registered after `configureHardening` so `trust proxy` applies) carries the **de-spoofed client IP +
+  user-agent**; `recordAudit` reads it as a fallback (explicit wins), so every privileged action is
+  attributed without threading the request through services. New `user_agent` column (migration
+  `0016`). The five `clientIp` helpers now use `req.ip` instead of the spoofable raw `X-Forwarded-For`.
+  Sets up the correlation-id seam for 9.1. **Decision pending (documented at `dsar.service.ts`):** the
+  append-only audit log now holds PII (ip/UA); DSAR erase doesn't scrub it (would break INV-9 append-
+  only) — retained under GDPR Art. 17(3), to confirm with counsel + a retention policy.
 - 2026-06-22 — **Phase 9.0c supply-chain scanning (merged to `main`, PR #10).** CI now fails on
   high/critical npm advisories via **audit-ci** (`audit-ci.jsonc`, documented allowlist); **Dependabot**
   opens weekly grouped update PRs; **gitleaks** (plain CLI, GHAS-independent) blocks committed secrets.
