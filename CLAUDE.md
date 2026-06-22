@@ -270,8 +270,13 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   - **9.0a — HTTP hardening ✅ DONE (merged, PR #6 `db4c971`):** helmet, CORS allowlist, trust-proxy +
     body-limit (webhook raw-body preserved, HR-5), global ValidationPipe + `AllExceptionsFilter` (no
     stack/PII leak). First e2e harness (@nestjs/testing+supertest); 10 new tests; `/code-review` clean.
-  - **Remaining 9.0:** Sentry, edge WAF + locked origin, rollback runbook, CI supply-chain scans
-    (npm audit/Dependabot/gitleaks/CodeQL), IP on the INV-9 audit log.
+  - **9.0b — Sentry ✅ DONE (merged, PR #8 `b0b85a7`):** error tracking + sampled tracing + cron
+    check-ins across API/worker/web behind the `SENTRY_DSN`/`NEXT_PUBLIC_SENTRY_DSN` seam; only
+    unexpected 500s sent; worker money-job failures captured; `release`=git SHA; `sendDefaultPii:false`.
+    DSN set on Render+Vercel. Deferred: `SENTRY_AUTH_TOKEN` (source maps), beforeSend scrubber, per-env DSNs.
+  - **Remaining 9.0:** edge WAF + locked origin (needs Cloudflare acct), rollback runbook, CI
+    supply-chain scans (npm audit/Dependabot/gitleaks/CodeQL — code-only), IP on the INV-9 audit log
+    (code-only). Then 9.6 money-safety.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
