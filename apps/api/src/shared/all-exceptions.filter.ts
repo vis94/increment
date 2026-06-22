@@ -47,8 +47,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     // Everything else is unexpected: log the real error (stack included) for ops, return a
-    // generic envelope so no internals reach the client.
-    this.log.error(`Unhandled error on ${req.method} ${req.url}`, exception as Error);
+    // generic envelope so no internals reach the client. Pass the stack string explicitly —
+    // Nest's Logger.error treats its 2nd arg as the trace, so an Error object wouldn't print.
+    this.log.error(
+      `Unhandled error on ${req.method} ${req.url}`,
+      exception instanceof Error ? exception.stack : String(exception),
+    );
     res.status(500).json({ statusCode: 500, error: 'Internal Server Error', message: 'Internal server error' });
   }
 }
