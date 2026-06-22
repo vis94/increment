@@ -726,6 +726,19 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-22 — **Phase 9.0b Sentry error tracking + tracing (merged to `main`, PR #8).** Error
+  monitoring + sampled tracing + cron monitoring across API, worker, and web, behind the
+  `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` seam (no-op when unset). API + worker share
+  `apps/api/src/instrument.ts` (imported first so auto-instrumentation patches the runtime);
+  `AllExceptionsFilter` reports only unexpected 500s (expected 4xx not sent — clean signal); the
+  worker captures money/delivery job failures (`captured()` re-throws so pg-boss still retries) and
+  sends Sentry **cron check-ins** on the two scheduled sweeps (`monitored()` — a stalled hold sweeper
+  means held inventory never releases). Web uses `@sentry/nextjs` (client/server/edge + `global-error`
+  capture; `next.config` wrapped — source-map upload deferred to the `SENTRY_AUTH_TOKEN` follow-up).
+  `release` stamped from the git SHA (RENDER_GIT_COMMIT / VERCEL_GIT_COMMIT_SHA) for suspect-commits;
+  `sendDefaultPii: false` everywhere; `tracesSampleRate` guarded against a malformed env value. GitHub
+  repo connected to Sentry. `/code-review` pass (2 reviewers; 2 fixes applied, 2 defense-in-depth items
+  tracked — a `beforeSend` PII scrubber + per-env DSNs). DSN set on Render (API+worker) + Vercel.
 - 2026-06-22 — **Phase 9.0a HTTP hardening (merged to `main`, PR #6).** First Phase-9 slice. At
   bootstrap (`apps/api/src/shared/http-hardening.ts` `configureHardening`, factored out of `main.ts`
   for e2e-testability): **helmet** security headers (CORP relaxed to cross-origin so the web app can
