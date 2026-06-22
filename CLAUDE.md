@@ -261,9 +261,17 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   WCAG 2.1 AA pass, ticket transfer, reporting Tier 2/3 (funnel/audience). Resume anchor:
   `docs/design/studio/README.md` + memory `production-ui-phase` / `open-work-tracker`.
 - **Phase 9 — Enterprise hardening + SOC 2** (Flexworks-driven; absorbs old Phase 7) — full plan in
-  `docs/phase-9-enterprise-hardening.md` + memory `phase-9-enterprise-hardening`. Slices 9.0–9.5
-  (prod-hardening quick-wins, observability/IR, reliability/DR, security review, **SOC 2 Type II
-  program**, enterprise SSO). Planned; start the SOC 2 tool + 9.0 ASAP (audit window is the long pole).
+  `docs/phase-9-enterprise-hardening.md` + memory `phase-9-enterprise-hardening`. Slices 9.0–9.7
+  (prod-hardening quick-wins, observability/IR, reliability/DR, security review, SOC 2, enterprise SSO,
+  + **9.6 money-safety/delivery** [reconciliation + webhook safety-net, ticket-delivery reliability,
+  MFA, Redis rate-limit, kill switch] and **9.7 legal baseline**). **Refined 2026-06-21:** no
+  procurement deadline → robustness leads, SOC 2 *attestation* deferred; order **9.0 → 9.6 →
+  9.1→9.2→9.3 → 9.7**. **IN PROGRESS:**
+  - **9.0a — HTTP hardening ✅ DONE (merged, PR #6 `db4c971`):** helmet, CORS allowlist, trust-proxy +
+    body-limit (webhook raw-body preserved, HR-5), global ValidationPipe + `AllExceptionsFilter` (no
+    stack/PII leak). First e2e harness (@nestjs/testing+supertest); 10 new tests; `/code-review` clean.
+  - **Remaining 9.0:** Sentry, edge WAF + locked origin, rollback runbook, CI supply-chain scans
+    (npm audit/Dependabot/gitleaks/CodeQL), IP on the INV-9 audit log.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
