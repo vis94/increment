@@ -277,8 +277,11 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
   - **9.0c — supply-chain scanning ✅ DONE (merged, PR #10 `2850573`):** audit-ci (high/critical gate +
     allowlist), Dependabot, gitleaks (CLI). Fixed multer DoS (override); Drizzle SQLi allowlisted +
     tracked. CodeQL/SAST deferred (private repo needs GHAS — use Semgrep CLI later).
+  - **9.0d — audit-log IP + user-agent ✅ DONE (merged, PR #23 `cd423b0`):** ALS request context →
+    recordAudit captures de-spoofed ip + UA (INV-9); `user_agent` column (migration 0016); clientIp
+    helpers de-spoofed. Decision pending: audit-log PII vs DSAR erase (GDPR Art. 17(3) — see tracker).
   - **Remaining 9.0:** edge WAF + locked origin (**deferred — needs Cloudflare acct + final domain**),
-    rollback runbook, IP on the INV-9 audit log (code-only). Then 9.6 money-safety.
+    rollback runbook. **9.0 is otherwise done → next is 9.6 money-safety.**
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
