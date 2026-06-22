@@ -280,16 +280,49 @@ session resumes without losing context.
 
 ## How to work here
 
-- **Verify before committing:** `npm run typecheck`, `npm test`, and `npm run lint:imports`
-  must all be green. For risky changes, boot the app (`node dist/main.js` → curl `/healthz`)
-  or run the relevant integration test.
-- **Schema changes:** edit `src/db/schema/*.ts` → `npm run db:generate` → commit the
-  generated migration. Production migrations follow **expand/contract** (backward-compatible
-  so a rollout/rollback never breaks the running app).
-- **When you land a phase or a notable decision**, append a dated entry to the
-  `docs/architecture.md` change log (§12), and update this file's "Roadmap & status".
-- **Commits:** branch off the default branch (or the prior phase branch); end commit messages
-  with `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`. Commit/push only when asked.
+### Development process & version control (FOLLOW EVERY SESSION — uniform across all sessions)
+
+**Production app handling real money. `main` is always releasable and is NEVER committed to
+directly.** Every change lands via a branch + PR. The full process is
+**`docs/development-process.md`** (read it once); the essentials, which every session follows
+identically:
+
+- **Start every coding session from latest `main`, and check what's in flight first** (so
+  parallel sessions don't collide):
+  ```bash
+  git fetch --all --prune && git switch main && git pull
+  git branch -a       # + read the "Roadmap & status" above + memory open-work-tracker + `gh pr list`
+  git switch -c <type>/<scope>-<slug>   # branch off fresh main, e.g. feat/phase-9.0-app-hardening
+  ```
+  Types: `feat fix refactor perf test docs chore ci build`. One logical change per branch; keep it
+  small and short-lived. One branch per task; **never two sessions on the same branch.**
+- **Commit — Conventional Commits:** `<type>(<scope>): <imperative summary>` (≤72 chars) + a body
+  saying *why* (reference the invariant/ADR/HR it touches) + the trailer
+  `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
+- **Verify before every commit (all green):** `npm run typecheck` && `npm test` &&
+  `npm run lint:imports` && `npm run build`. Risky change → boot the app (`node dist/main.js` →
+  curl `/healthz`). **Schema change** → `npm run db:generate`, commit the migration, expand/contract
+  (backward-compatible so rollout/rollback never breaks the app).
+- **PR & merge:** push the branch, `gh pr create --base main` with a body (what / why / risk /
+  test evidence); CI must be green; **squash-merge** for linear history; delete the branch. Tag
+  releases on `main` with SemVer (`vX.Y.Z`); promote the *same* artifact staging→prod.
+- **Land-the-work checklist (so the next session inherits accurate state):** append a dated entry
+  to `docs/architecture.md` §12, update the "Roadmap & status" above, and update memory
+  (`open-work-tracker` + the relevant phase file). Push branches to `origin` so other sessions
+  see them.
+- **Autonomous delivery (durable authorization, 2026-06-21):** Claude **owns the full cycle —
+  branch, commit, push, open PR, and squash-merge to `main` — without waiting for the user to
+  review or approve.** The user trusts Claude to manage the code as long as the process is
+  followed. Because no human reviews, the automated gates are the safety net and are
+  non-negotiable: **CI must be green before merge**, the verification gates above must pass, and
+  for any change touching the **money / inventory / webhook / PII / auth paths** run a
+  `/code-review` self-review pass and address findings before merging. Never force-push or rewrite
+  `main`'s history, never merge red CI, never commit secrets. **Reinstate human PR approval once
+  real production money is flowing** (Stripe live mode) — the user will say when; until then,
+  proceed autonomously.
+
+### Other
+
 - **External accounts gate some verification, not development.** Clerk secret key is set
   (auth works live). Still pending the user: **Stripe** test keys (Phase 2), cloud accounts
   (Render/Vercel/managed Postgres — Phase 0 deploy), **GCP Cloud KMS** key for ticket signing

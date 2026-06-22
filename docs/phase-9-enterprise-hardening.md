@@ -14,6 +14,14 @@
 >   program (9.4).
 >
 > Created 2026-06-18. Status: planned.
+>
+> **Refinement 2026-06-21.** Flexworks has **no procurement team**, so the driver is genuine
+> engineering robustness, not an audit-paperwork deadline. Re-prioritized accordingly: the
+> **technical hardening (Track A) + the new money-safety/delivery slice 9.6 come first**; the
+> SOC 2 *attestation* (9.4) is now optional/later (its controls still fall out of the other
+> slices as good practice). Added slices **9.6 (money-safety & delivery reliability)** and
+> **9.7 (legal & compliance baseline)**, and sharpened **9.1** (log platform + retention) and
+> **9.3** (safe production-DB access).
 
 ## Two parallel tracks
 
@@ -53,7 +61,12 @@ vulnerable deps/secrets; edge WAF fronting prod; all endpoints validate input.
 
 ## Slice 9.1 — Observability & incident response
 
-- Structured JSON logs + **correlation/request IDs** propagated through HTTP → jobs.
+- Structured JSON logs + **correlation/request IDs** propagated through HTTP → jobs, shipped to
+  **one log platform** with ~12-month retention + real search. *(Today: only Render's short stdout
+  buffer — two unlinked streams, days of retention, grep-in-a-box.)* **Recommended at current
+  scale:** Grafana Cloud / Better Stack / Axiom (~$50–150/mo) over Datadog (~$300–600+/mo) — the
+  OTel/JSON wiring is vendor-neutral, so this isn't a lock-in; revisit Datadog only if scale or a
+  customer demands it.
 - **Metrics + dashboards** (RED) and **tracing** (OpenTelemetry) on the checkout saga +
   webhooks.
 - **Alerting + on-call** (PagerDuty/Opsgenie): error rate, 5xx, p99 latency, webhook
@@ -61,6 +74,7 @@ vulnerable deps/secrets; edge WAF fronting prod; all endpoints validate input.
 - **Global exception filter** — consistent error envelope, no stack/PII leakage to clients.
 - **Incident-response runbook** + severity levels + postmortem template *(SOC 2 evidence)*.
 - Uptime / synthetic monitoring of `/readyz` + a canary purchase.
+- **Public status page** for incident comms to organizers/buyers.
 
 **Exit:** an induced failure pages on-call within minutes; every prod error is traceable by
 correlation id; IR runbook exercised once.
@@ -84,6 +98,9 @@ correlation id; IR runbook exercised once.
 - **Third-party penetration test** + remediation; vulnerability-management process.
 - **Data protection:** confirm encryption-at-rest on managed Postgres; evaluate field-level
   encryption for sensitive PII; **data-retention + deletion automation**; PII-access logging.
+- **Safe production-DB access:** a **read-only role** for investigation; browse from a **replica
+  or backup**, not the primary; all human DB access audited. *(Today: direct full-access via the
+  Render connection string / Drizzle Studio — unlogged, and one fat-fingered `UPDATE` from harm.)*
 - Least-privilege IAM / service accounts; dependency pinning; network egress controls.
 
 **Exit:** pen-test findings remediated; documented rotation + retention; authz audit clean.
@@ -122,21 +139,79 @@ Enterprise procurement commonly requires, beyond SOC 2:
 
 **Exit:** Flexworks staff log in via their IdP (if required); DPA/SLA signed.
 
+## Slice 9.6 — Money-safety & delivery reliability (NEW — run right after 9.0)
+
+The failure modes that lose money or strand a buyer at the door. None of these exist yet
+(verified 2026-06-21). **These are the non-negotiables before real money flows.**
+
+- **Reconciliation + webhook safety-net (highest priority).** A scheduled job that pulls
+  Stripe's record (charges/refunds/payouts) and reconciles it against `payments` /
+  `organizer_earnings`; **alerts on divergence** and **finalizes any order whose webhook was
+  lost**. Doubles as a money-integrity control *and* the resilience backstop for dropped
+  webhooks — HR-5 finalization currently depends entirely on the webhook arriving.
+- **Ticket-delivery reliability.** The ticket *is* the email. Resend **bounce/complaint
+  webhooks → suppression list**, **delivery-failure alerting**, **DMARC** enforcement, and a
+  **fallback `MailProvider`** behind the existing seam. (`/account/tickets` self-serve is the
+  last-line safety net.)
+- **Dead-letter handling** for pg-boss jobs (`issue-tickets`, `send-confirmation`,
+  `cancel-event-refunds`): exhausted retries land in a visible DLQ + alert, never vanish.
+- **MFA enforcement** for organizer/admin roles via Clerk (account takeover = direct money
+  access; not enforced today).
+- **Distributed (Redis) rate limiting** replacing the in-memory per-instance `Map`
+  (`shared/rate-limit.guard.ts` — with N replicas today's limit is effectively N×); Redis is
+  already provisioned. Plus Cloudflare edge limits (9.0).
+- **Kill switch / maintenance mode / per-tenant flags** — halt new orders globally or per
+  tenant/event **without a deploy** (incident safety valve).
+- **Tenant-isolation test suite** — automated proof no endpoint leaks across orgs (exercises
+  INV-3 on real query paths; stronger than the static authz audit in 9.3).
+- **CDN edge caching** of public discovery/event pages via Cloudflare (absorbs spike/viral
+  traffic at the edge, not just WAF).
+
+**Exit:** reconciliation runs + alerts on a seeded divergence; a dropped-webhook order
+self-heals; a bounced email is suppressed + alerted; rate limits hold across replicas; new
+orders can be halted without deploying; tenant-isolation suite green.
+
+## Slice 9.7 — Legal & compliance baseline (lightweight, US-focused)
+
+- **PCI SAQ-A** — the short self-assessment for Stripe-Elements merchants (you're out of PCI
+  scope, but still attest it).
+- **ToS / Privacy Policy / refund policy / cookie consent** — required given the marketing
+  funnel beacons (HR-9) already firing.
+- **WCAG 2.1 AA / ADA** — reclassified from Phase-8 polish to a **launch risk** (US ticketing
+  sites are a frequent ADA Title III lawsuit target).
+
+**Exit:** SAQ-A filed; legal docs live + linked; a consent banner gates non-essential tracking;
+the buyer surface passes a WCAG 2.1 AA audit.
+
 ---
 
 ## Sequencing & urgency
 
-1. **Immediately, in parallel:** kick off **9.0** (quick-wins) and **9.4** (SOC 2 program —
-   it's the long pole; the calendar starts when controls go live).
-2. Then **9.1 → 9.2 → 9.3** (they generate SOC 2 evidence as they land).
-3. **9.5** as Flexworks's contract terms dictate (confirm SSO requirement early).
-4. This phase can **overlap Phase 6 (admin) and Phase 8 (UI/Studio)** — 9.0 + the SOC 2
-   kickoff shouldn't wait for those to finish.
+Procurement-paperwork deadline removed (2026-06-21), so **engineering robustness leads**:
+
+1. **9.0 quick-wins** — Sentry, edge WAF + locked origin, rollback runbook, CI supply-chain
+   scans, global `ValidationPipe`/Helmet/CORS, **true-client-IP (`trust proxy`) + IP on the
+   INV-9 audit log**.
+2. **9.6 money-safety & delivery** — right after 9.0. Reconciliation + delivery reliability are
+   the non-negotiables before real money flows.
+3. **9.1 → 9.2 → 9.3** — observability (log platform + retention, correlation IDs, tracing,
+   alerting, status page) → reliability/DR → security (incl. safe production-DB access).
+4. **9.7 legal/compliance baseline** — alongside; mostly content/config + the WCAG pass.
+5. **9.4 SOC 2 attestation — optional/deferred.** No procurement deadline; the controls mostly
+   fall out of 9.0–9.3 as good practice. Engage the tool/auditor only when a customer actually
+   requires the report.
+6. **9.5 enterprise account features** (SSO/SAML, DPA, SLA) — only if Flexworks asks; confirm
+   the SSO requirement early.
+
+This phase can overlap Phase 8 (UI/Studio).
 
 ## Estimated calendar (rough)
 - 9.0 quick-wins: ~1–2 weeks.
-- SOC 2 Type I (with a tool): ~2–3 months from kickoff. Type II report: ~3–6 months after
-  controls operate. **→ engaging the tool/auditor now is the highest-leverage action.**
+- 9.6 money-safety & delivery: ~1–2 weeks (reconciliation + delivery first).
+- 9.1–9.3 hardening: ~3–5 weeks.
+- 9.7 legal baseline: ~days of content/config + the WCAG pass.
+- SOC 2 (only if pursued later): Type I ~2–3 months from kickoff; Type II ~3–6 months after
+  controls operate — start the tool/auditor when a customer requires the attestation.
 
 ## What this does NOT change
 Core architecture is unaffected — the invariants/seams already make the platform auditable
