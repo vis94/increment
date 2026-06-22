@@ -65,8 +65,9 @@ jobs:
         run: node --import tsx --test src/modules/ordering/oversell.parallel.test.ts
 
   # Supply-chain: fail on high/critical dependency advisories (audit-ci, allowlist in
-  # audit-ci.jsonc with documented rationale). Dependabot (.github/dependabot.yml) + CodeQL +
-  # gitleaks (separate workflows) cover upgrades, SAST, and secret scanning.
+  # audit-ci.jsonc with documented rationale). Dependabot (.github/dependabot.yml) handles upgrades
+  # and gitleaks (separate workflow) handles secret scanning. SAST (CodeQL) is deferred — it needs
+  # GitHub Advanced Security on a private repo; track via a GHAS-free SAST (Semgrep CLI) instead.
   security:
     runs-on: ubuntu-latest
     steps:

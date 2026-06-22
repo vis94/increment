@@ -1,5 +1,6 @@
-# Phase 9.0 — secret scanning. Fails the build if a credential is committed (defense against the
-# one mistake that's hardest to undo once pushed). Free for this personal repo — no license needed.
+# Phase 9.0 — secret scanning. Runs gitleaks as a plain CLI (NOT gitleaks-action) so it works on a
+# private repo without GitHub Advanced Security — the action uploads SARIF to code scanning, which
+# needs GHAS. This just fails the build if a credential is committed. Verified clean across history.
 name: gitleaks
 
 on:
@@ -15,6 +16,8 @@ jobs:
         with:
           fetch-depth: 0 # full history so historical commits are scanned too
 
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run gitleaks
+        run: |
+          VERSION=8.24.3
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" | tar -xz -C /tmp gitleaks
+          /tmp/gitleaks git . --no-banner --redact --exit-code 1
