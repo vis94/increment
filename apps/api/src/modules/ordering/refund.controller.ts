@@ -27,7 +27,7 @@ export class RefundController {
     if (body.amountCents != null && (!Number.isInteger(body.amountCents) || body.amountCents <= 0)) {
       throw new BadRequestException('amountCents must be a positive integer (cents)');
     }
-    const ip = (req.headers['x-forwarded-for'] as string | undefined) ?? req.ip ?? null;
+    const ip = req.ip ?? null /* de-spoofed via trust proxy (9.0a) */;
     return this.refunds.refundOrder({
       orgId,
       orderId,

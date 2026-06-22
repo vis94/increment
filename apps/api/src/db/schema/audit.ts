@@ -21,6 +21,7 @@ export const auditLog = pgTable(
     organizationId: uuid('organization_id').references(() => organizations.id), // tenant scope, where applicable
     metadata: jsonb('metadata'), // before/after, reason, request context
     ip: text('ip'),
+    userAgent: text('user_agent'), // client UA at the time of the action (INV-9 forensics)
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

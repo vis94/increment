@@ -52,6 +52,13 @@ export class DsarService {
 
   // Right to erasure: anonymize the user + scrub attendee PII on their tickets, atomically with the
   // audit row. Financial rows (orders/payments) remain, de-identified by the (now-anonymized) user.
+  //
+  // NOTE (audit-log PII, decide before launch): the append-only audit_log (INV-9 — rows are NEVER
+  // updated/deleted) records the actor's ip/user_agent on privileged actions. Those are PII but are
+  // intentionally NOT scrubbed here, because scrubbing would violate the append-only invariant.
+  // Retaining security/audit records is generally defensible under GDPR Art. 17(3) (legal obligation
+  // / establishment of legal claims), but this is a deliberate posture to confirm with counsel +
+  // pair with a retention policy. See memory open-work-tracker "audit-log PII retention".
   async eraseUser(input: {
     userId: string;
     actorUserId: string;

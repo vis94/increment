@@ -67,7 +67,7 @@ export class CatalogController {
   @Post(':eventId/cancel')
   @RequirePermissions(PERMISSIONS.EVENT_CANCEL)
   cancel(@Param('orgId') orgId: string, @Param('eventId') eventId: string, @Req() req: RequestWithPrincipal) {
-    const ip = (req.headers['x-forwarded-for'] as string | undefined) ?? req.ip ?? null;
+    const ip = req.ip ?? null /* de-spoofed via trust proxy (9.0a) */;
     return this.catalog.cancelEvent(orgId, eventId, req.principal!.userId, ip);
   }
 
