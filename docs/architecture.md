@@ -726,6 +726,22 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-22 — **Phase 9.0a HTTP hardening (merged to `main`, PR #6).** First Phase-9 slice. At
+  bootstrap (`apps/api/src/shared/http-hardening.ts` `configureHardening`, factored out of `main.ts`
+  for e2e-testability): **helmet** security headers (CORP relaxed to cross-origin so the web app can
+  load API assets), an env-driven **CORS allowlist** (`CORS_ORIGINS`; off by default — web calls
+  same-origin via its proxy), **trust proxy** so `req.ip`/XFF is the real client (Render now,
+  Cloudflare later; malformed `TRUST_PROXY_HOPS` warns + falls back to 1), and a **body-size limit**
+  (`BODY_LIMIT`, default 1mb) that **preserves the Stripe webhook raw body (HR-5)**. Wired globally in
+  `AppModule`: a **ValidationPipe** (`transform`+`whitelist`; `forbidNonWhitelisted` deliberately off
+  until DTOs land — a no-op for today's inline-typed bodies) and an **`AllExceptionsFilter`** giving
+  one consistent error envelope that never leaks stack/PII (maps `DomainError` codes → status, passes
+  `HttpException` through, unknown → generic 500 logged server-side; F5 webhook re-delivery preserved).
+  New deps: helmet, class-validator/-transformer; @nestjs/testing + supertest enable the first e2e
+  test. 10 new tests (exception-filter unit + hardening e2e incl. the raw-body regression). Verified
+  via a `/code-review` pass (2 reviewers, no correctness bugs). Also recorded the **uniform dev process
+  + autonomous-delivery** workflow (`docs/development-process.md`, PR #5) and the Phase-9 plan
+  refinements (slices 9.6 money-safety/delivery + 9.7 legal baseline; re-sequenced).
 - 2026-06-20 — **Phase 8 production-UI build-out + catalog features (merged to `main`).** Organizer
   dark **Studio dashboard v1** (9 sections) + **Tier-1 "Pulse" reporting** (Recharts; new ordering
   read endpoints `/reports/timeseries` + `/reports/ticket-type-sales` + `/orders/:id` + per-event
