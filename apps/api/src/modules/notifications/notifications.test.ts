@@ -5,7 +5,7 @@ import { createTestDb } from '../../db/test-db';
 import { organizations, users } from '../../db/schema/identity';
 import { events, ticketTypes } from '../../db/schema/catalog';
 import { holdGroups, orders, orderItems } from '../../db/schema/ordering';
-import { notifications } from '../../db/schema/notifications';
+import { notifications, emailSuppressions } from '../../db/schema/notifications';
 import { LocalDevSigner } from '../fulfillment/local-dev-signer.provider';
 import { issueTicketsForOrder } from '../fulfillment/issue-tickets';
 import { ConsoleMailProvider } from './console-mail.provider';
@@ -128,4 +128,27 @@ test('a FAILED send is re-driven on retry (notification row reused, not duplicat
     .where(and(eq(notifications.orderId, orderId), eq(notifications.kind, 'order_confirmation')));
   assert.equal(rows.length, 1, 'reused the FAILED row');
   assert.equal(rows[0].status, 'SENT');
+});
+
+test('send-confirmation does NOT email a suppressed (hard-bounced) address', async () => {
+  const { db } = await createTestDb();
+  const signer = new LocalDevSigner();
+  const mail = new ConsoleMailProvider();
+  const { orderId, buyerEmail } = await seedPaidOrder(db, 1);
+  await issueTicketsForOrder(db, signer, { orderId });
+
+  // The buyer's address previously hard-bounced.
+  await db.insert(emailSuppressions).values({ email: buyerEmail, reason: 'hard_bounce' });
+
+  const res = await sendOrderConfirmation(db, mail, { orderId });
+  assert.equal(res.sent, false);
+  assert.equal(res.skipped, 'recipient suppressed');
+  assert.equal(mail.sent.length, 0, 'no email sent to a suppressed address');
+
+  const [row] = await db
+    .select()
+    .from(notifications)
+    .where(and(eq(notifications.orderId, orderId), eq(notifications.kind, 'order_confirmation')));
+  assert.equal(row.status, 'FAILED');
+  assert.match(row.error ?? '', /suppressed/);
 });
