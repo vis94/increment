@@ -7,6 +7,8 @@ import type {
   DisputeStatusValue,
   IssueRefundInput,
   OnboardingLinkInput,
+  PaymentIntentState,
+  PaymentIntentStatusValue,
   PayoutStatusValue,
   RefundResult,
   SettlementEvent,
@@ -171,5 +173,23 @@ export class FakeSettlementProvider implements SettlementProvider {
   async issueRefund(input: IssueRefundInput): Promise<RefundResult> {
     // Deterministic + immediately succeeded, so the refund saga runs end-to-end in tests.
     return { refundId: `re_fake_${input.orderId}_${input.amountCents}`, status: 'SUCCEEDED', amountCents: input.amountCents };
+  }
+
+  // Reconciliation polling (9.6). Tests set per-PI state via setPaymentIntentState; the default is
+  // 'requires_action' (NOT succeeded) so reconciliation never accidentally finalizes an order in
+  // dev/other tests just because the fake was asked about a PI.
+  private readonly piStates = new Map<string, PaymentIntentState>();
+  setPaymentIntentState(state: PaymentIntentState): void {
+    this.piStates.set(state.paymentIntentId, state);
+  }
+
+  async retrievePaymentIntent(paymentIntentId: string): Promise<PaymentIntentState> {
+    return (
+      this.piStates.get(paymentIntentId) ?? {
+        paymentIntentId,
+        status: 'requires_action' as PaymentIntentStatusValue,
+        amountCents: null,
+      }
+    );
   }
 }
