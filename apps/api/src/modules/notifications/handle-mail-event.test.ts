@@ -71,6 +71,15 @@ test('suppression is idempotent (replayed bounce does not error)', async () => {
   assert.equal((await db.select().from(emailSuppressions).where(eq(emailSuppressions.email, 'b@e.com'))).length, 1);
 });
 
+test('a bounce with no matching notification still suppresses (no alert, safe no-op)', async () => {
+  const { db } = await createTestDb();
+  // No seedSent — the providerMessageId never matches a row (replay after archival / unknown id).
+  const res = await handleMailEvent(db, { type: 'bounced', email: 'orphan@e.com', providerMessageId: 'msg_orphan' });
+  assert.equal(res.suppressed, true);
+  assert.equal(res.notificationKind, null, 'no row matched ⇒ no ticket-bearing alert fires');
+  assert.equal((await db.select().from(emailSuppressions).where(eq(emailSuppressions.email, 'orphan@e.com'))).length, 1);
+});
+
 // The Console provider's verifyWebhook normalizes the Resend webhook JSON shape (no signature).
 test('verifyWebhook normalizes Resend event shapes', () => {
   const mail = new ConsoleMailProvider();
