@@ -726,6 +726,17 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-23 — **Phase 9.6 (delivery reliability) — bounce/complaint suppression (merged to `main`,
+  PR #27).** The ticket is the email, so a silently-failing send strands a paid buyer. New
+  `MailProvider.verifyWebhook` seam (Resend signs via Svix; both SDKs stay in notifications, HR-2) →
+  provider-neutral `MailEvent`. New public, signature-authed `POST /webhooks/resend` records
+  delivered/bounced/complained on the notifications row and, on a hard bounce/complaint, adds the
+  address to a new `email_suppressions` table (migration `0017`; transient bounces never suppress).
+  `send-confirmation` checks suppression before sending (never re-mail a dead/complaining address — a
+  blocked domain would stop every buyer's tickets; suppressed paid buyers are flagged + self-serve at
+  `/account/tickets`). Sentry alerts on ticket-bearing bounce/complaint. `/code-review` clean (webhook
+  sig + PII path verified). **Set `RESEND_WEBHOOK_SECRET` + point a Resend webhook at
+  `/api/webhooks/resend` to activate.** Fallback mail provider deferred.
 - 2026-06-23 — **Phase 9.6 (first slice) — reconciliation safety-net for lost payment webhooks
   (merged to `main`, PR #25).** Order finalization is webhook-driven (HR-5); a dropped
   `payment_intent.succeeded` would strand a paid order in PENDING_PAYMENT forever. New scheduled job

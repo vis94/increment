@@ -286,9 +286,12 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     - **Reconciliation safety-net ✅ DONE (merged, PR #25 `405eab8`):** scheduled job recovers orders
       whose succeeded webhook was lost; `SettlementProvider.retrievePaymentIntent`; idempotent +
       oversell-proof + amount-checked; Sentry alerts on recovered/diverged/mismatched.
-    - **Remaining 9.6:** ticket-delivery reliability (Resend bounce/suppression + alerting + fallback
-      mailer), dead-letter handling for jobs, MFA enforcement (org/admin), Redis-backed rate limiting,
-      kill switch/maintenance mode, tenant-isolation test suite.
+    - **Ticket-delivery reliability ✅ DONE (merged, PR #27 `fc95500`):** `MailProvider.verifyWebhook`
+      seam + `POST /webhooks/resend` (Svix-signed) → `email_suppressions` (migration 0017) on hard
+      bounce/complaint; pre-send suppression check; Sentry alerts. Needs `RESEND_WEBHOOK_SECRET` +
+      Resend webhook → `/api/webhooks/resend` to activate. Fallback mailer deferred.
+    - **Remaining 9.6:** dead-letter handling for jobs, MFA enforcement (org/admin), Redis-backed rate
+      limiting, kill switch/maintenance mode, tenant-isolation test suite, fallback mailer.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
