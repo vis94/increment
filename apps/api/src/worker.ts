@@ -167,7 +167,7 @@ async function main() {
   await boss.work(
     JOB.RECONCILE_PAYMENTS,
     monitored('reconcile-payments', async () => {
-      const { checked, recovered, diverged } = await reconcilePendingPayments(db, settlement);
+      const { checked, recovered, diverged, mismatched } = await reconcilePendingPayments(db, settlement);
       if (recovered > 0) {
         log.warn(`Reconciliation recovered ${recovered} lost-webhook order(s) of ${checked} checked`);
         Sentry.captureMessage(
@@ -178,6 +178,10 @@ async function main() {
       if (diverged > 0) {
         log.error(`Reconciliation found ${diverged} paid-but-unfulfillable order(s) — refund needed`);
         Sentry.captureMessage(`Reconciliation found ${diverged} paid-but-sold-out order(s) needing a refund`, 'error');
+      }
+      if (mismatched > 0) {
+        log.error(`Reconciliation found ${mismatched} order(s) whose Stripe amount ≠ order amount — investigate`);
+        Sentry.captureMessage(`Reconciliation found ${mismatched} amount-mismatched order(s) — possible tampering/bug`, 'error');
       }
     }),
   );

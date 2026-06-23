@@ -1,4 +1,4 @@
-import { and, between, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, between, eq, isNotNull } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { orders } from '../../db/schema/ordering';
 import { processedWebhookEvents } from '../../db/schema/settlement';
@@ -14,6 +14,7 @@ export interface ReconcileResult {
   checked: number; // orders we asked Stripe about
   recovered: number; // orders finalized here because their succeeded webhook never arrived
   diverged: number; // paid at Stripe but no longer fulfillable (sold out) — needs a refund
+  mismatched: number; // Stripe amount ≠ the order's server-computed amount — anomaly, not finalized
 }
 
 export interface ReconcileOptions {
@@ -27,7 +28,7 @@ export interface ReconcileOptions {
 
 const DEFAULT_MIN_AGE_MS = 10 * 60 * 1000; // 10 min — past the webhook-should-have-arrived window
 const DEFAULT_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
-const DEFAULT_BATCH = 100;
+const DEFAULT_BATCH = 200;
 
 // 9.6 webhook safety-net. Order finalization is webhook-driven (HR-5); if Stripe's
 // `payment_intent.succeeded` is ever lost, the buyer paid but the order sits in PENDING_PAYMENT
@@ -47,7 +48,7 @@ export async function reconcilePendingPayments(
   const newest = new Date(now.getTime() - minAge);
 
   const candidates = await db
-    .select({ id: orders.id, paymentIntentId: orders.paymentIntentId })
+    .select({ id: orders.id, paymentIntentId: orders.paymentIntentId, amountCents: orders.amountCents })
     .from(orders)
     .where(
       and(
@@ -56,15 +57,26 @@ export async function reconcilePendingPayments(
         between(orders.createdAt, oldest, newest),
       ),
     )
+    // Oldest first: under a sustained webhook outage the at-risk (closest to aging out) orders are
+    // always processed before younger ones, so the batch cap can't starve them.
+    .orderBy(asc(orders.createdAt))
     .limit(opts.batchSize ?? DEFAULT_BATCH);
 
   let recovered = 0;
   let diverged = 0;
+  let mismatched = 0;
 
   for (const o of candidates) {
     const pi = o.paymentIntentId as string;
     const state: PaymentIntentState = await settlement.retrievePaymentIntent(pi); // HR-4: outside tx
     if (state.status !== 'succeeded') continue; // still in flight / abandoned — leave to the sweeper
+
+    // INV-5 — the PI was created with the order's server-computed amount; if Stripe now reports a
+    // different amount, something is wrong (tampering / bug). Do NOT finalize on a guess — flag it.
+    if (state.amountCents != null && state.amountCents !== o.amountCents) {
+      mismatched++;
+      continue;
+    }
 
     try {
       const outcome = await db.transaction(async (tx) => {
@@ -96,5 +108,5 @@ export async function reconcilePendingPayments(
     }
   }
 
-  return { checked: candidates.length, recovered, diverged };
+  return { checked: candidates.length, recovered, diverged, mismatched };
 }

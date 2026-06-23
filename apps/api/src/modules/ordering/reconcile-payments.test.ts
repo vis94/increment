@@ -107,6 +107,22 @@ test('leaves orders whose payment intent has not succeeded', async () => {
   assert.equal((await inv(db, ids.ttId)).sold, 0);
 });
 
+test('flags an amount mismatch instead of finalizing on a wrong amount (INV-5)', async () => {
+  const { db } = await createTestDb();
+  const ids = await seed(db, 5);
+  const order = await pendingOrder(db, ids, 2, 'pi_mismatch');
+  const settlement = new FakeSettlementProvider();
+  // Stripe reports a DIFFERENT amount than the order's server-computed total.
+  settlement.setPaymentIntentState({ paymentIntentId: 'pi_mismatch', status: 'succeeded', amountCents: order.amountCents + 500 });
+
+  const res = await reconcilePendingPayments(db, settlement, RECON, future());
+  assert.equal(res.mismatched, 1);
+  assert.equal(res.recovered, 0);
+  const [o] = await db.select().from(orders).where(eq(orders.id, order.id));
+  assert.equal(o.status, 'PENDING_PAYMENT', 'never finalized on a mismatched amount');
+  assert.equal((await inv(db, ids.ttId)).sold, 0);
+});
+
 test('flags a paid-but-sold-out order as diverged instead of overselling (F5)', async () => {
   const { db } = await createTestDb();
   const ids = await seed(db, 3);
