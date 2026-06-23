@@ -726,6 +726,19 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-23 — **Phase 9.6 (first slice) — reconciliation safety-net for lost payment webhooks
+  (merged to `main`, PR #25).** Order finalization is webhook-driven (HR-5); a dropped
+  `payment_intent.succeeded` would strand a paid order in PENDING_PAYMENT forever. New scheduled job
+  (every 15 min) `reconcilePendingPayments` polls Stripe via a new read-only
+  `SettlementProvider.retrievePaymentIntent` (HR-1: Stripe stays in settlement; HR-4: network outside
+  tx) and replays finalization for succeeded PIs through the **same** `processed_webhook_events`
+  dedup + `markOrderPaid` status guard — fully idempotent (a late real webhook is a no-op),
+  oversell-proof (re-acquire guard → `diverged`, never oversells), amount-checked (INV-5 →
+  `mismatched`). Recovered orders still get tickets/email via `markOrderPaid`'s outbox enqueue.
+  Sentry alerts on recovered (webhook delivery failing) / diverged (paid-but-sold-out, needs refund) /
+  mismatched (amount anomaly). `/code-review` money-path pass (oversell + idempotency verified; 2
+  hardening fixes applied). **Remaining 9.6:** ticket-delivery reliability, dead-letter handling, MFA
+  enforcement, Redis-backed rate limiting, kill switch, tenant-isolation test suite.
 - 2026-06-22 — **Phase 9.0d audit-log IP + user-agent (merged to `main`, PR #23).** INV-9 forensics:
   an **AsyncLocalStorage** request context (`shared/request-context.ts`, `requestContextMiddleware`
   registered after `configureHardening` so `trust proxy` applies) carries the **de-spoofed client IP +
