@@ -4,8 +4,9 @@ import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { orders } from '../../db/schema/ordering';
 import { events, ticketTypes } from '../../db/schema/catalog';
 import { users } from '../../db/schema/identity';
+import * as Sentry from '@sentry/node';
 import { tickets } from '../../db/schema/fulfillment';
-import { notifications } from '../../db/schema/notifications';
+import { notifications, emailSuppressions } from '../../db/schema/notifications';
 import {
   confirmationHtml,
   confirmationSubject,
@@ -81,6 +82,25 @@ export async function sendOrderConfirmation(
       .where(and(eq(notifications.orderId, orderId), eq(notifications.kind, KIND)));
     if (existing.status === 'SENT' || existing.status === 'DELIVERED') return { sent: false, skipped: 'already sent' };
     notificationId = existing.id;
+  }
+
+  // Deliverability guard: never (re)send to an address that hard-bounced or complained — it wrecks
+  // sender reputation and would jeopardize EVERY buyer's tickets. A paid buyer here is flagged for
+  // support; they can still self-serve at /account/tickets.
+  const [suppressed] = await db
+    .select({ reason: emailSuppressions.reason })
+    .from(emailSuppressions)
+    .where(eq(emailSuppressions.email, order.buyerEmail.toLowerCase()));
+  if (suppressed) {
+    await db
+      .update(notifications)
+      .set({ status: 'FAILED', error: `recipient suppressed: ${suppressed.reason}` })
+      .where(eq(notifications.id, notificationId));
+    Sentry.captureMessage(
+      `Order confirmation NOT sent — ${order.buyerEmail} is suppressed (${suppressed.reason}); buyer must self-serve tickets`,
+      'warning',
+    );
+    return { sent: false, skipped: 'recipient suppressed' };
   }
 
   // Render one QR PNG attachment per ticket.
