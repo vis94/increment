@@ -9,6 +9,7 @@ export const JOB = {
   SEND_INVITATION: 'send-invitation', // Phase 6: email an org-invitation claim link
   SWEEP_HOLDS: 'sweep-holds',
   SWEEP_RESERVATIONS: 'sweep-reservations',
+  RECONCILE_PAYMENTS: 'reconcile-payments', // 9.6: recover orders whose succeeded webhook was lost
 } as const;
 
 export type JobName = (typeof JOB)[keyof typeof JOB];

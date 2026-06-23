@@ -9,6 +9,8 @@ import type {
   DisputeStatusValue,
   IssueRefundInput,
   OnboardingLinkInput,
+  PaymentIntentState,
+  PaymentIntentStatusValue,
   PayoutStatusValue,
   RefundResult,
   SettlementEvent,
@@ -272,5 +274,32 @@ export class StripeConnectProvider implements SettlementProvider {
       { idempotencyKey: `refund_${input.orderId}_${input.amountCents}` },
     );
     return { refundId: refund.id, status: mapRefundStatus(refund.status), amountCents: refund.amount };
+  }
+
+  // Reconciliation safety-net (9.6) — the current truth of a payment intent, read straight from
+  // Stripe, to recover an order whose succeeded webhook was lost.
+  async retrievePaymentIntent(paymentIntentId: string): Promise<PaymentIntentState> {
+    const pi = await this.stripe.paymentIntents.retrieve(paymentIntentId);
+    return { paymentIntentId, status: mapPaymentIntentStatus(pi.status), amountCents: pi.amount };
+  }
+}
+
+// Map Stripe's payment-intent status to our provider-neutral value. Only 'succeeded' finalizes an
+// order; the requires_* in-flight states collapse to 'requires_action' (not yet paid).
+function mapPaymentIntentStatus(status: Stripe.PaymentIntent.Status): PaymentIntentStatusValue {
+  switch (status) {
+    case 'succeeded':
+      return 'succeeded';
+    case 'processing':
+      return 'processing';
+    case 'canceled':
+      return 'canceled';
+    case 'requires_payment_method':
+    case 'requires_confirmation':
+    case 'requires_action':
+    case 'requires_capture':
+      return 'requires_action';
+    default:
+      return 'other';
   }
 }

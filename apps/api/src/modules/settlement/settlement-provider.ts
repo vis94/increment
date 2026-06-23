@@ -60,6 +60,16 @@ export interface ConnectAccountStatus {
 export type DisputeStatusValue = 'NEEDS_RESPONSE' | 'UNDER_REVIEW' | 'WON' | 'LOST';
 export type PayoutStatusValue = 'PENDING' | 'IN_TRANSIT' | 'PAID' | 'FAILED';
 
+// Provider-neutral payment-intent state, polled by the reconciliation safety-net (9.6) to recover
+// orders whose webhook was lost. 'succeeded' is the only state that finalizes an order; everything
+// else (still in flight / abandoned / canceled) is left for the buyer or the reservation sweeper.
+export type PaymentIntentStatusValue = 'succeeded' | 'processing' | 'requires_action' | 'canceled' | 'other';
+export interface PaymentIntentState {
+  paymentIntentId: string;
+  status: PaymentIntentStatusValue;
+  amountCents: number | null;
+}
+
 export interface SettlementEvent {
   id: string; // provider event id — recorded for webhook dedup (§7.2 #3, F6)
   type: SettlementEventType;
@@ -166,4 +176,11 @@ export interface SettlementProvider {
    * Idempotent on the order id. Network call — invoke OUTSIDE any DB tx (HR-4).
    */
   issueRefund(input: IssueRefundInput): Promise<RefundResult>;
+
+  /**
+   * Retrieve a payment intent's current state directly from the provider — the reconciliation
+   * safety-net (9.6) uses this to find orders whose `payment_intent.succeeded` webhook never
+   * arrived and finalize them. Read-only network call — invoke OUTSIDE any DB tx (HR-4).
+   */
+  retrievePaymentIntent(paymentIntentId: string): Promise<PaymentIntentState>;
 }

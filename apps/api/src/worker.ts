@@ -9,6 +9,7 @@ import { JOB } from './shared/queue/queue';
 import { drainOutbox } from './shared/queue/outbox';
 import { createDb } from './db/client';
 import { releaseExpiredHolds, releaseAbandonedReservations } from './modules/ordering/inventory';
+import { reconcilePendingPayments } from './modules/ordering/reconcile-payments';
 import { createTicketSigner } from './modules/fulfillment/create-ticket-signer';
 import { issueTicketsForOrder } from './modules/fulfillment/issue-tickets';
 import { revokeTicketsForOrder } from './modules/fulfillment/revoke-tickets';
@@ -158,6 +159,33 @@ async function main() {
       }
     }),
   );
+
+  // 9.6 webhook safety-net — every 15 min, find PENDING_PAYMENT orders whose succeeded webhook
+  // never arrived and finalize them from Stripe's truth (idempotent). A `recovered` count is a
+  // real signal that webhook delivery is failing → alert; `diverged` = paid-but-sold-out → alert
+  // (needs a refund). monitored() also sends a Sentry cron check-in if the job itself stops running.
+  await boss.work(
+    JOB.RECONCILE_PAYMENTS,
+    monitored('reconcile-payments', async () => {
+      const { checked, recovered, diverged, mismatched } = await reconcilePendingPayments(db, settlement);
+      if (recovered > 0) {
+        log.warn(`Reconciliation recovered ${recovered} lost-webhook order(s) of ${checked} checked`);
+        Sentry.captureMessage(
+          `Reconciliation recovered ${recovered} order(s) whose Stripe webhook was lost — check webhook delivery`,
+          'warning',
+        );
+      }
+      if (diverged > 0) {
+        log.error(`Reconciliation found ${diverged} paid-but-unfulfillable order(s) — refund needed`);
+        Sentry.captureMessage(`Reconciliation found ${diverged} paid-but-sold-out order(s) needing a refund`, 'error');
+      }
+      if (mismatched > 0) {
+        log.error(`Reconciliation found ${mismatched} order(s) whose Stripe amount ≠ order amount — investigate`);
+        Sentry.captureMessage(`Reconciliation found ${mismatched} amount-mismatched order(s) — possible tampering/bug`, 'error');
+      }
+    }),
+  );
+  await boss.schedule(JOB.RECONCILE_PAYMENTS, '*/15 * * * *');
 
   // Emails the buyer their receipt + ticket QR codes. Chained by issue-tickets (so the QRs
   // exist), idempotent on (order, kind). Resend in prod, console logger otherwise.
