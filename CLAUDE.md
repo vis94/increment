@@ -281,7 +281,14 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     recordAudit captures de-spoofed ip + UA (INV-9); `user_agent` column (migration 0016); clientIp
     helpers de-spoofed. Decision pending: audit-log PII vs DSAR erase (GDPR Art. 17(3) — see tracker).
   - **Remaining 9.0:** edge WAF + locked origin (**deferred — needs Cloudflare acct + final domain**),
-    rollback runbook. **9.0 is otherwise done → next is 9.6 money-safety.**
+    rollback runbook. **9.0 otherwise done.**
+  - **9.6 — money-safety & delivery (IN PROGRESS):**
+    - **Reconciliation safety-net ✅ DONE (merged, PR #25 `405eab8`):** scheduled job recovers orders
+      whose succeeded webhook was lost; `SettlementProvider.retrievePaymentIntent`; idempotent +
+      oversell-proof + amount-checked; Sentry alerts on recovered/diverged/mismatched.
+    - **Remaining 9.6:** ticket-delivery reliability (Resend bounce/suppression + alerting + fallback
+      mailer), dead-letter handling for jobs, MFA enforcement (org/admin), Redis-backed rate limiting,
+      kill switch/maintenance mode, tenant-isolation test suite.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
