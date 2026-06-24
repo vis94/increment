@@ -12,7 +12,7 @@ export class MarketingController {
 
   @Post('funnel')
   @HttpCode(202)
-  @UseGuards(new RateLimitGuard({ limit: 60, windowMs: 60_000 }))
+  @UseGuards(new RateLimitGuard({ bucket: 'funnel', limit: 60, windowMs: 60_000 }))
   async recordFunnel(
     @Body()
     body: {

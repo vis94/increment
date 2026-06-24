@@ -58,7 +58,7 @@ export class OrderingController {
   // griefing), so a slightly looser per-IP limit than orders. Limits are per API instance.
   @Post('holds')
   @HttpCode(200)
-  @UseGuards(new RateLimitGuard({ limit: 20, windowMs: 60_000 }))
+  @UseGuards(new RateLimitGuard({ bucket: 'holds', limit: 20, windowMs: 60_000 }))
   @UseInterceptors(IdempotencyInterceptor)
   async createHold(@Body() body: { eventId?: string; lines?: HoldLineDto[]; sessionId?: string }) {
     if (!body?.eventId) throw new BadRequestException('eventId is required');
@@ -73,7 +73,7 @@ export class OrderingController {
   // costlier side effect), so we cap creation attempts per IP harder.
   @Post('orders')
   @HttpCode(200)
-  @UseGuards(new RateLimitGuard({ limit: 10, windowMs: 60_000 }))
+  @UseGuards(new RateLimitGuard({ bucket: 'orders', limit: 10, windowMs: 60_000 }))
   @UseInterceptors(IdempotencyInterceptor)
   async createOrder(
     @Req() req: RequestWithPrincipal,
@@ -115,7 +115,7 @@ export class OrderingController {
   // This is the ONLY consent path on the buyer side today (checkout itself collects none).
   @Post('orders/:orderId/consent')
   @HttpCode(200)
-  @UseGuards(new RateLimitGuard({ limit: 20, windowMs: 60_000 }))
+  @UseGuards(new RateLimitGuard({ bucket: 'consent', limit: 20, windowMs: 60_000 }))
   async recordOrderConsent(
     @Req() req: RequestWithPrincipal,
     @Param('orderId') orderId: string,
