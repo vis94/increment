@@ -140,6 +140,32 @@ export class AdminController {
     });
   }
 
+  // Dead-letter queue (9.6): list exhausted money/delivery jobs and replay one once its cause is
+  // fixed. Replay re-enqueues via the transactional outbox and is audit-logged (INV-9).
+  @Get('dead-letter')
+  @RequirePermissions(PERMISSIONS.DLQ_VIEW)
+  listDeadLetter(
+    @Query('queue') queue?: string,
+    @Query('resolved') resolved?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.admin.listDeadLetterJobs({
+      queue: queue?.trim() || undefined,
+      resolved: resolved == null ? undefined : resolved === 'true',
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
+  @Post('dead-letter/:id/replay')
+  @RequirePermissions(PERMISSIONS.DLQ_REPLAY)
+  replayDeadLetter(@Param('id') id: string, @Req() req: RequestWithPrincipal) {
+    return this.admin.replayDeadLetter({
+      id,
+      actorUserId: req.principal!.userId,
+      ip: clientIp(req),
+    });
+  }
+
   @Get('audit')
   @RequirePermissions(PERMISSIONS.AUDIT_VIEW)
   audit(

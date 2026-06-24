@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '../../db/test-db';
 import { organizationMemberships, organizations, roles, users } from '../../db/schema/identity';
 import { auditLog } from '../../db/schema/audit';
+import { deadLetterJobs, outbox } from '../../db/schema/outbox';
+import { JOB } from '../../shared/queue/queue';
 import { events, ticketTypes } from '../../db/schema/catalog';
 import { ticketInventory } from '../../db/schema/ordering';
 import { AdminService } from './admin.service';
@@ -188,6 +190,105 @@ test('reset Connect refuses when the account still holds a balance (money-safety
   const [org] = await db.select().from(organizations).where(eq(organizations.id, ctx.orgId));
   assert.equal(org.stripeAccountId, 'acct_funds');
   assert.equal((await db.select().from(auditLog).where(eq(auditLog.action, 'connect.reset'))).length, 0);
+});
+
+test('replaying a dead-letter job re-enqueues via the outbox, resolves it, and audits it (INV-9)', async () => {
+  const { db } = await createTestDb();
+  const admin = adminSvc(db);
+  const [agent] = await db.insert(users).values({ email: 'ops@p.test', status: 'REGISTERED' }).returning({ id: users.id });
+
+  // A money job that exhausted its retries and was dead-lettered with its payload (worker handler).
+  const [dlj] = await db
+    .insert(deadLetterJobs)
+    .values({ queue: JOB.ISSUE_TICKETS, jobId: 'boss-123', data: { orderId: 'order-xyz' } })
+    .returning({ id: deadLetterJobs.id });
+
+  const result = await admin.replayDeadLetter({ id: dlj.id, actorUserId: agent.id, ip: '9.9.9.9' });
+  assert.equal(result.queue, JOB.ISSUE_TICKETS);
+  assert.ok(result.resolvedAt instanceof Date);
+
+  // The original payload is back in the outbox (the worker relay will enqueue it).
+  const outboxRows = await db.select().from(outbox);
+  assert.equal(outboxRows.length, 1);
+  assert.equal(outboxRows[0].job, JOB.ISSUE_TICKETS);
+  assert.deepEqual(outboxRows[0].data, { orderId: 'order-xyz' });
+
+  // The DLQ row is marked resolved so it won't replay twice.
+  const [row] = await db.select().from(deadLetterJobs).where(eq(deadLetterJobs.id, dlj.id));
+  assert.ok(row.resolvedAt instanceof Date);
+
+  // Audit trail (INV-9).
+  const [audit] = await db.select().from(auditLog).where(eq(auditLog.action, 'dlq.replay'));
+  assert.equal(audit.actorUserId, agent.id);
+  assert.equal(audit.actorType, 'ADMIN');
+  assert.equal(audit.targetId, dlj.id);
+  assert.equal((audit.metadata as any).queue, JOB.ISSUE_TICKETS);
+});
+
+test('a dead-letter job cannot be replayed twice; unknown queues are refused', async () => {
+  const { db } = await createTestDb();
+  const admin = adminSvc(db);
+  const [agent] = await db.insert(users).values({ email: 'ops@p.test', status: 'REGISTERED' }).returning({ id: users.id });
+
+  // Already-resolved job → rejected, nothing re-enqueued.
+  const [resolved] = await db
+    .insert(deadLetterJobs)
+    .values({ queue: JOB.SEND_CONFIRMATION, data: { orderId: 'o1' }, resolvedAt: new Date() })
+    .returning({ id: deadLetterJobs.id });
+  await assert.rejects(() => admin.replayDeadLetter({ id: resolved.id, actorUserId: agent.id, ip: null }), /already resolved/i);
+
+  // Unknown queue (e.g. a renamed/removed job) → rejected, nothing re-enqueued or audited.
+  const [unknown] = await db
+    .insert(deadLetterJobs)
+    .values({ queue: 'legacy-job', data: {} })
+    .returning({ id: deadLetterJobs.id });
+  await assert.rejects(() => admin.replayDeadLetter({ id: unknown.id, actorUserId: agent.id, ip: null }), /unknown queue/i);
+
+  // Missing id → 404.
+  await assert.rejects(
+    () => admin.replayDeadLetter({ id: '00000000-0000-0000-0000-000000000000', actorUserId: agent.id, ip: null }),
+    /not found/i,
+  );
+
+  assert.equal((await db.select().from(outbox)).length, 0);
+  assert.equal((await db.select().from(auditLog).where(eq(auditLog.action, 'dlq.replay'))).length, 0);
+});
+
+test('listDeadLetterJobs filters by queue and resolved state', async () => {
+  const { db } = await createTestDb();
+  const admin = adminSvc(db);
+  await db.insert(deadLetterJobs).values([
+    { queue: JOB.ISSUE_TICKETS, data: { orderId: 'a' } },
+    { queue: JOB.SEND_CONFIRMATION, data: { orderId: 'b' }, resolvedAt: new Date() },
+  ]);
+
+  assert.equal((await admin.listDeadLetterJobs({})).length, 2);
+  assert.equal((await admin.listDeadLetterJobs({ resolved: false })).length, 1);
+  assert.equal((await admin.listDeadLetterJobs({ resolved: true })).length, 1);
+  const issued = await admin.listDeadLetterJobs({ queue: JOB.ISSUE_TICKETS });
+  assert.equal(issued.length, 1);
+  assert.equal(issued[0].queue, JOB.ISSUE_TICKETS);
+
+  // A garbage ?limit (Number('x') ⇒ NaN) / non-positive falls back to the default rather than
+  // emitting LIMIT NaN. (NaN as any to simulate the controller forwarding Number('x').)
+  assert.equal((await admin.listDeadLetterJobs({ limit: NaN as unknown as number })).length, 2);
+  assert.equal((await admin.listDeadLetterJobs({ limit: 0 })).length, 2);
+  assert.equal((await admin.listDeadLetterJobs({ limit: -5 })).length, 2);
+});
+
+test('replaying a tenant-scoped job records organizationId on the audit row (INV-3)', async () => {
+  const { db } = await createTestDb();
+  const admin = adminSvc(db);
+  const [agent] = await db.insert(users).values({ email: 'ops@p.test', status: 'REGISTERED' }).returning({ id: users.id });
+  const [org] = await db.insert(organizations).values({ name: 'Acme', slug: 'acme' }).returning({ id: organizations.id });
+  const [dlj] = await db
+    .insert(deadLetterJobs)
+    .values({ queue: JOB.CANCEL_EVENT_REFUNDS, data: { eventId: 'e1', organizationId: org.id, actorUserId: 'a1' } })
+    .returning({ id: deadLetterJobs.id });
+
+  await admin.replayDeadLetter({ id: dlj.id, actorUserId: agent.id, ip: null });
+  const [audit] = await db.select().from(auditLog).where(eq(auditLog.action, 'dlq.replay'));
+  assert.equal(audit.organizationId, org.id);
 });
 
 test('only platform.admin holds the org:* admin permissions (INV-6)', async () => {
