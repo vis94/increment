@@ -315,9 +315,19 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
       (send → fallback on failure → rethrow-if-both-fail, Sentry-alerted); `verifyWebhook` stays on
       primary. Wired in `create-mail-provider` but inert until a concrete secondary is added —
       `createSecondaryMailProvider()` is the extension point (**TODO:** SMTP/nodemailer provider).
-    - **9.6 COMPLETE.** Next Phase 9: **9.1 observability** (log platform + correlation IDs + tracing +
-      alerting + status page) → 9.2 DR → 9.3 security → 9.7 legal; 9.0 edge WAF still deferred
-      (Cloudflare/domain). One open TODO carried forward: the SMTP fallback mail provider.
+    - **9.6 COMPLETE.** One open TODO carried forward: the SMTP fallback mail provider.
+  - **9.1 — observability & IR (IN PROGRESS):**
+    - **Correlation IDs + structured JSON logging ✅ DONE (merged, PR #43 `2e219da`):** per-request ALS
+      `requestId` (honor sane inbound `x-request-id` else UUID; echoed on the response header;
+      correlation-only, not authz/audit); `shared/logger.ts` subclasses Nest 11's `json` ConsoleLogger
+      to stamp it (JSON in prod/`LOG_FORMAT=json`, pretty in dev); wired in main.ts (app.useLogger +
+      bufferLogs) + worker.ts (Logger.overrideLogger); `requestId` in the error envelope + Sentry tag.
+      Live-verified. **Set `LOG_FORMAT=json` on Render** (API + worker) to get JSON logs in prod.
+    - **Remaining 9.1:** propagate the correlation id **HTTP→jobs** (outbox `correlation_id` → worker
+      per-job ALS scope); pick + wire a **log platform** (retention/search — Grafana/Better Stack/Axiom)
+      + **alerting/on-call**; **OTel tracing** on checkout/webhooks; **IR runbook** + severity/postmortem
+      template; uptime/synthetic monitoring; **public status page**. Then 9.2 DR → 9.3 security → 9.7
+      legal; 9.0 edge WAF still deferred (Cloudflare/domain).
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
