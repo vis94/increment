@@ -726,6 +726,15 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-24 — **Phase 9.6 (queue reliability) — retry + dead-letter handling (merged to `main`, PR
+  #34).** Money/delivery jobs got NO retries before (a transient blip failed them permanently). Now
+  the idempotent durable jobs (issue-tickets, send-confirmation, cancel-event-refunds, revoke-tickets)
+  retry 5× with backoff, then **dead-letter**: each has its own pg-boss dead-letter queue whose handler
+  persists the payload to a new `dead_letter_jobs` table (migration `0019`) + Sentry-alerts, so an
+  exhausted job is visible + replayable, never silently lost. `send-invitation` uses `retryLimit 0`
+  (not idempotent → dead-letter on first failure, no duplicate invite emails). Safe under retry because
+  the jobs are idempotent (unique indexes / status guards / Stripe idempotency keys), verified by
+  `/code-review`. Replay (admin re-enqueue from `dead_letter_jobs`) is a tracked follow-up.
 - 2026-06-24 — **Phase 9.6 (kill switch) — global maintenance mode (merged to `main`, PR #32).**
   Incident safety valve: a platform admin can halt ALL new holds/orders platform-wide without a deploy
   (distinct from per-org suspend). Cross-cutting `platform_flags` table (migration `0018`) +
