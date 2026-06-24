@@ -50,6 +50,8 @@ export class InMemoryRateLimitStore implements RateLimitStore {
   private readonly limiters = new Map<string, SlidingWindowLimiter>();
 
   async hit(key: string, limit: number, windowMs: number): Promise<boolean> {
+    // Limiters are pooled by (limit,window); the `key` carries the bucket (e.g. holds:ip vs
+    // consent:ip), so routes sharing a config still get independent counters within one limiter.
     const cfg = `${limit}:${windowMs}`;
     let limiter = this.limiters.get(cfg);
     if (!limiter) {
@@ -96,8 +98,9 @@ export function getRateLimitStore(): RateLimitStore {
       const client = new Redis(url, {
         maxRetriesPerRequest: 1,
         enableOfflineQueue: false, // fail fast when Redis is down → fail-open, never hang the hot path
-        lazyConnect: true,
+        lazyConnect: true, // defers connecting to the first command, so the 'error' handler below is in place first
         connectTimeout: 1000,
+        commandTimeout: 1000, // bound a slow-but-up Redis (e.g. GC pause) so eval can't hang checkout → fail-open
       });
       client.on('error', (e: Error) => new Logger('RateLimit').warn(`redis error: ${e.message}`));
       store = new RedisRateLimitStore(client);
