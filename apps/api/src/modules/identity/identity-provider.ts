@@ -7,6 +7,9 @@ export interface ExternalIdentity {
   /** Primary email; normalized by us before use (§4.2 — the buyer anchor). */
   email: string;
   name?: string;
+  /** Whether the provider account has 2FA enabled. Drives MFA enforcement for privileged roles
+   *  (9.6). Optional because not every provider/path reports it (treated as false when absent). */
+  mfaEnabled?: boolean;
 }
 
 export interface IdentityProvider {

@@ -8,6 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { PERMISSIONS_KEY } from './require-permissions.decorator';
 import { can, type Principal } from './principal';
+import { isMfaEnforced, permissionRequiresMfa } from './mfa';
 import type { RequestWithPrincipal } from './auth.guard';
 
 // Enforces @RequirePermissions on a route. Checks PERMISSIONS (not role names — INV-6),
@@ -33,6 +34,12 @@ export class PermissionsGuard implements CanActivate {
     const orgId = typeof rawOrgId === 'string' ? rawOrgId : undefined;
     const allowed = required.every((permission) => can(principal, permission, orgId));
     if (!allowed) throw new ForbiddenException();
+
+    // MFA gate (9.6): once the caller is authorized, a sensitive action additionally requires 2FA.
+    // 'mfa_required' is distinguishable so the frontend can prompt enrolment. Off unless enforced.
+    if (isMfaEnforced() && !principal.mfaEnabled && required.some(permissionRequiresMfa)) {
+      throw new ForbiddenException('mfa_required');
+    }
     return true;
   }
 }

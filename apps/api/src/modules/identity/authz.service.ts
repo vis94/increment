@@ -57,5 +57,8 @@ export async function buildPrincipal(
     isPlatformAdmin,
     platformPermissions: [...new Set(platformPermissions)],
     memberships: byOrg,
+    // MFA status isn't a DB fact — the AuthGuard sets it from the verified identity (9.6).
+    // Defaults false so any path that doesn't set it is treated as "no MFA".
+    mfaEnabled: false,
   };
 }

@@ -55,6 +55,7 @@ export class AuthGuard implements CanActivate {
         isPlatformAdmin: false,
         platformPermissions: [],
         memberships: { [scope.organizationId]: [PERMISSIONS.TICKET_SCAN] },
+        mfaEnabled: false, // door scanners hold only ticket:scan, which is MFA-exempt
       };
       return true;
     }
@@ -80,7 +81,9 @@ export class AuthGuard implements CanActivate {
     }
 
     const user = await resolveUserFromIdentity(this.db, identity);
-    req.principal = await buildPrincipal(this.db, user);
+    const principal = await buildPrincipal(this.db, user);
+    principal.mfaEnabled = identity.mfaEnabled ?? false; // from the verified provider session (9.6)
+    req.principal = principal;
     return true;
   }
 }

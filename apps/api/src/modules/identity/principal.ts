@@ -13,6 +13,9 @@ export interface Principal {
   platformPermissions: string[];
   /** orgId → permission keys the user holds within that org. */
   memberships: Record<string, string[]>;
+  /** Whether the acting user has 2FA enabled (from the identity provider). Privileged/sensitive
+   *  actions require this when MFA enforcement is on (9.6). */
+  mfaEnabled: boolean;
   /** Set when the request is an authorized support impersonation — the acting support agent. */
   impersonatorUserId?: string;
 }
