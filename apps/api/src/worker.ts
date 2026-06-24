@@ -7,6 +7,7 @@ import { Logger } from '@nestjs/common';
 import { createBoss, PgBossQueue } from './shared/queue/pg-boss.queue';
 import { JOB } from './shared/queue/queue';
 import { drainOutbox } from './shared/queue/outbox';
+import { recordDeadLetter } from './shared/queue/dead-letter';
 import { createDb } from './db/client';
 import { releaseExpiredHolds, releaseAbandonedReservations } from './modules/ordering/inventory';
 import { reconcilePendingPayments } from './modules/ordering/reconcile-payments';
@@ -69,6 +70,31 @@ async function main() {
   // idempotent, so this is safe on every boot.
   for (const name of Object.values(JOB)) {
     await boss.createQueue(name);
+  }
+
+  // Durable money/delivery jobs (9.6): retry transient failures with backoff, then DEAD-LETTER the
+  // payload so an exhausted job is captured + replayable, never silently lost. Each gets its own
+  // dead-letter queue (so we know which job type died); a handler persists it + alerts. The
+  // scheduled jobs (sweeps, reconcile) self-heal on their next run, so they don't need this.
+  //
+  // retryLimit is per-job: the idempotent jobs (unique-index / status-guard protected) retry safely;
+  // send-invitation is NOT idempotent (it re-sends + re-logs on each run), so it gets retryLimit 0 —
+  // fail once → dead-letter (visible + replayable) rather than risk 5 duplicate invite emails.
+  const DURABLE_JOBS: { name: string; retryLimit: number }[] = [
+    { name: JOB.ISSUE_TICKETS, retryLimit: 5 },
+    { name: JOB.SEND_CONFIRMATION, retryLimit: 5 },
+    { name: JOB.CANCEL_EVENT_REFUNDS, retryLimit: 5 },
+    { name: JOB.REVOKE_TICKETS, retryLimit: 5 },
+    { name: JOB.SEND_INVITATION, retryLimit: 0 },
+  ];
+  for (const { name, retryLimit } of DURABLE_JOBS) {
+    const deadLetter = `${name}.dead`;
+    await boss.createQueue(deadLetter);
+    // updateQueue (not createQueue) so the policy applies even to queues created by an earlier deploy.
+    await boss.updateQueue(name, { name, retryLimit, retryBackoff: retryLimit > 0, deadLetter });
+    await boss.work(deadLetter, async (jobs) => {
+      for (const job of jobs) await recordDeadLetter(db, { queue: name, jobId: job.id, data: job.data });
+    });
   }
 
   // §7.5 — release expired (still-ACTIVE) holds back to AVAILABLE, every minute.

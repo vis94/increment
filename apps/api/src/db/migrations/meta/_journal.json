@@ -134,6 +134,13 @@
       "when": 1782320199548,
       "tag": "0018_mute_doctor_faustus",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1782322458994,
+      "tag": "0019_bouncy_captain_cross",
+      "breakpoints": true
     }
   ]
 }

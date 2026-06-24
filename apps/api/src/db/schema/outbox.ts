@@ -26,3 +26,17 @@ export const outbox = pgTable(
     index('outbox_pending_idx').on(t.createdAt).where(sql`${t.sentAt} IS NULL`),
   ],
 );
+
+// ─── Dead-letter jobs (queue reliability, 9.6) ────────────────────────────────
+// When a durable money/delivery job (issue-tickets, send-confirmation, refunds, …) exhausts its
+// pg-boss retries, the payload is captured HERE — durable, queryable, and replayable — instead of
+// vanishing into pg-boss internals. The worker's dead-letter handler writes these and alerts
+// Sentry; ops can inspect `data` and re-enqueue. `resolvedAt` marks a job that's been replayed/handled.
+export const deadLetterJobs = pgTable('dead_letter_jobs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  queue: text('queue').notNull(), // the ORIGINAL job/queue name (e.g. 'issue-tickets')
+  jobId: text('job_id'), // pg-boss job id (the dead-letter copy), for correlation
+  data: jsonb('data').notNull(), // the original payload — enough to replay the job
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }), // NULL ⇒ still needs attention
+  ...timestamps,
+});
