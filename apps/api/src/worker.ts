@@ -76,18 +76,22 @@ async function main() {
   // payload so an exhausted job is captured + replayable, never silently lost. Each gets its own
   // dead-letter queue (so we know which job type died); a handler persists it + alerts. The
   // scheduled jobs (sweeps, reconcile) self-heal on their next run, so they don't need this.
-  const DURABLE_JOBS = [
-    JOB.ISSUE_TICKETS,
-    JOB.SEND_CONFIRMATION,
-    JOB.CANCEL_EVENT_REFUNDS,
-    JOB.REVOKE_TICKETS,
-    JOB.SEND_INVITATION,
+  //
+  // retryLimit is per-job: the idempotent jobs (unique-index / status-guard protected) retry safely;
+  // send-invitation is NOT idempotent (it re-sends + re-logs on each run), so it gets retryLimit 0 —
+  // fail once → dead-letter (visible + replayable) rather than risk 5 duplicate invite emails.
+  const DURABLE_JOBS: { name: string; retryLimit: number }[] = [
+    { name: JOB.ISSUE_TICKETS, retryLimit: 5 },
+    { name: JOB.SEND_CONFIRMATION, retryLimit: 5 },
+    { name: JOB.CANCEL_EVENT_REFUNDS, retryLimit: 5 },
+    { name: JOB.REVOKE_TICKETS, retryLimit: 5 },
+    { name: JOB.SEND_INVITATION, retryLimit: 0 },
   ];
-  for (const name of DURABLE_JOBS) {
+  for (const { name, retryLimit } of DURABLE_JOBS) {
     const deadLetter = `${name}.dead`;
     await boss.createQueue(deadLetter);
     // updateQueue (not createQueue) so the policy applies even to queues created by an earlier deploy.
-    await boss.updateQueue(name, { name, retryLimit: 5, retryBackoff: true, deadLetter });
+    await boss.updateQueue(name, { name, retryLimit, retryBackoff: retryLimit > 0, deadLetter });
     await boss.work(deadLetter, async (jobs) => {
       for (const job of jobs) await recordDeadLetter(db, { queue: name, jobId: job.id, data: job.data });
     });
