@@ -26,6 +26,10 @@ export const PERMISSIONS = {
   CONNECT_RESET: 'connect:reset', // admin reset/repoint of a stuck Connect account (balance-guarded)
   AUDIT_VIEW: 'audit:view', // read the append-only audit log (INV-9)
   MAINTENANCE: 'platform:maintenance', // global kill switch — halt all new holds/orders (Phase 9.6)
+  // Dead-letter queue ops (Phase 9.6). VIEW lists exhausted money/delivery jobs; REPLAY re-enqueues
+  // one through the transactional outbox. PLATFORM-scoped — platform.admin only.
+  DLQ_VIEW: 'dlq:view',
+  DLQ_REPLAY: 'dlq:replay',
   // Customer-support surface (Phase 6, ADR-012). PLATFORM-scoped — held by support.agent (and
   // platform.admin). LOOKUP reads orders/buyers across tenants (PII); REFUND issues a refund on
   // any order; REISSUE re-delivers tickets/receipt; IMPERSONATE opens a time-boxed buyer/organizer
