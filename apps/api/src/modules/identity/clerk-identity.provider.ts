@@ -24,6 +24,7 @@ export class ClerkIdentityProvider implements IdentityProvider {
     if (!email) throw new Error('Clerk identity has no email');
 
     const name = [user.firstName, user.lastName].filter(Boolean).join(' ') || undefined;
-    return { externalAuthId, email, name };
+    // twoFactorEnabled comes free off the user we already fetched — no extra call (9.6 MFA gate).
+    return { externalAuthId, email, name, mfaEnabled: user.twoFactorEnabled ?? false };
   }
 }

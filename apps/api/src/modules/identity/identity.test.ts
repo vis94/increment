@@ -115,6 +115,7 @@ const ownerPrincipal = {
   isPlatformAdmin: false,
   platformPermissions: [],
   memberships: { orgA: [PERMISSIONS.EVENT_VIEW, PERMISSIONS.ORDER_VIEW] },
+  mfaEnabled: false,
 };
 
 test('guard: public route (no required perms) passes even anonymous', () => {
@@ -155,4 +156,81 @@ test('guard: principal lacking the permission → 403', () => {
       ),
     ForbiddenException,
   );
+});
+
+// ── MFA enforcement (9.6) ──
+// A principal that HOLDS a sensitive permission in the org but has no 2FA.
+const noMfaOrganizer = {
+  userId: 'u2',
+  email: 'org@e.com',
+  isPlatformAdmin: false,
+  platformPermissions: [],
+  memberships: { orgA: [PERMISSIONS.REFUND_ISSUE, PERMISSIONS.ORDER_VIEW] },
+  mfaEnabled: false,
+};
+
+function withMfaEnforced(fn: () => void) {
+  process.env.MFA_ENFORCEMENT = 'on';
+  try {
+    fn();
+  } finally {
+    delete process.env.MFA_ENFORCEMENT;
+  }
+}
+
+test('guard: MFA enforced + sensitive permission + no 2FA → 403 mfa_required', () => {
+  withMfaEnforced(() => {
+    assert.throws(
+      () =>
+        guard.canActivate(
+          makeCtx({ principal: noMfaOrganizer, required: [PERMISSIONS.REFUND_ISSUE], params: { orgId: 'orgA' } }),
+        ),
+      (e: unknown) => e instanceof ForbiddenException && (e.getResponse() as { message?: string }).message === 'mfa_required',
+    );
+  });
+});
+
+test('guard: MFA enforced + sensitive permission + 2FA present → allowed', () => {
+  withMfaEnforced(() => {
+    const withMfa = { ...noMfaOrganizer, mfaEnabled: true };
+    assert.equal(
+      guard.canActivate(makeCtx({ principal: withMfa, required: [PERMISSIONS.REFUND_ISSUE], params: { orgId: 'orgA' } })),
+      true,
+    );
+  });
+});
+
+test('guard: MFA enforced but the permission is exempt (read-only) → allowed without 2FA', () => {
+  withMfaEnforced(() => {
+    assert.equal(
+      guard.canActivate(makeCtx({ principal: noMfaOrganizer, required: [PERMISSIONS.ORDER_VIEW], params: { orgId: 'orgA' } })),
+      true,
+    );
+  });
+});
+
+test('guard: MFA NOT enforced → sensitive action allowed even without 2FA', () => {
+  assert.equal(
+    guard.canActivate(makeCtx({ principal: noMfaOrganizer, required: [PERMISSIONS.REFUND_ISSUE], params: { orgId: 'orgA' } })),
+    true,
+  );
+});
+
+test('guard: a platform admin without 2FA is STILL gated (the highest-risk account, INV-9)', () => {
+  // isPlatformAdmin bypasses can(), but the MFA gate runs after authorization — so the admin is
+  // not exempt from 2FA on sensitive actions.
+  const adminNoMfa = {
+    userId: 'a1',
+    email: 'admin@e.com',
+    isPlatformAdmin: true,
+    platformPermissions: [],
+    memberships: {},
+    mfaEnabled: false,
+  };
+  withMfaEnforced(() => {
+    assert.throws(
+      () => guard.canActivate(makeCtx({ principal: adminNoMfa, required: [PERMISSIONS.ORG_SUSPEND] })),
+      (e: unknown) => e instanceof ForbiddenException && (e.getResponse() as { message?: string }).message === 'mfa_required',
+    );
+  });
 });
