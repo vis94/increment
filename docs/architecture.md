@@ -726,6 +726,15 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-24 — **Phase 9.6 (rate limiting) — Redis-backed, global across replicas (merged to `main`,
+  PR #36).** The limiter was in-memory/per-instance (real limit = N× the configured value with N
+  replicas). New store seam (`shared/rate-limit.store.ts`): in-memory for dev/tests, Redis-backed when
+  `REDIS_URL` is set (already provisioned). The guard keys by `bucket:ip` (holds/orders/consent/funnel)
+  and delegates to the shared store. `RedisRateLimitStore` uses an atomic INCR+PEXPIRE Lua and **fails
+  OPEN** (a Redis outage/timeout allows the request — never blocks checkout; `enableOfflineQueue:false`
+  + `commandTimeout:1000`). `clientIp` switched to `req.ip` (de-spoofed via the 9.0a trust-proxy) so
+  forged X-Forwarded-For can't dodge per-IP limits. `/code-review` clean (fail-open verified; added
+  commandTimeout + guard tests). Activates automatically on deploy (REDIS_URL set on the API service).
 - 2026-06-24 — **Phase 9.6 (queue reliability) — retry + dead-letter handling (merged to `main`, PR
   #34).** Money/delivery jobs got NO retries before (a transient blip failed them permanently). Now
   the idempotent durable jobs (issue-tickets, send-confirmation, cancel-event-refunds, revoke-tickets)
