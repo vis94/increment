@@ -215,3 +215,22 @@ test('guard: MFA NOT enforced → sensitive action allowed even without 2FA', ()
     true,
   );
 });
+
+test('guard: a platform admin without 2FA is STILL gated (the highest-risk account, INV-9)', () => {
+  // isPlatformAdmin bypasses can(), but the MFA gate runs after authorization — so the admin is
+  // not exempt from 2FA on sensitive actions.
+  const adminNoMfa = {
+    userId: 'a1',
+    email: 'admin@e.com',
+    isPlatformAdmin: true,
+    platformPermissions: [],
+    memberships: {},
+    mfaEnabled: false,
+  };
+  withMfaEnforced(() => {
+    assert.throws(
+      () => guard.canActivate(makeCtx({ principal: adminNoMfa, required: [PERMISSIONS.ORG_SUSPEND] })),
+      (e: unknown) => e instanceof ForbiddenException && (e.getResponse() as { message?: string }).message === 'mfa_required',
+    );
+  });
+});
