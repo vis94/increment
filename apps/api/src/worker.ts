@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/node';
 import type PgBoss from 'pg-boss';
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
+import { createAppLogger } from './shared/logger';
 import { createBoss, PgBossQueue } from './shared/queue/pg-boss.queue';
 import { JOB } from './shared/queue/queue';
 import { drainOutbox } from './shared/queue/outbox';
@@ -25,6 +26,9 @@ const OUTBOX_POLL_MS = 1000; // how often the relay drains committed outbox rows
 // Background worker process (separate from the API). Hosts pg-boss job handlers:
 // the hold sweeper (§7.5) now, plus fulfillment + notifications as they land (Phase 4).
 async function main() {
+  // Route all worker `new Logger()` output through the structured (JSON in prod) logger (9.1), so
+  // worker logs match the API's format on the log platform.
+  Logger.overrideLogger(createAppLogger());
   const log = new Logger('Worker');
   const db = createDb();
   const boss = await createBoss();
