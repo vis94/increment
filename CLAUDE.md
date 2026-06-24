@@ -300,7 +300,10 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     - **Dead-letter + retry ✅ DONE (merged, PR #34 `30046d8`):** durable money/delivery jobs retry 5×
       then dead-letter to `dead_letter_jobs` (migration 0019) + Sentry alert (`shared/queue/dead-letter.ts`);
       send-invitation retryLimit 0 (not idempotent). Replay endpoint = follow-up.
-    - **Remaining 9.6:** MFA enforcement (org/admin), Redis-backed rate limiting, fallback mailer.
+    - **Redis-backed rate limiting ✅ DONE (merged, PR #36 `9e45f2b`):** store seam
+      (`shared/rate-limit.store.ts`) — in-memory dev/tests, Redis (global across replicas) when
+      REDIS_URL set; atomic Lua, fails-OPEN, `req.ip` de-spoofed; bucket-per-route.
+    - **Remaining 9.6:** MFA enforcement (org/admin), fallback mailer, + dead-letter replay endpoint.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
