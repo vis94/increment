@@ -290,8 +290,11 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
       seam + `POST /webhooks/resend` (Svix-signed) → `email_suppressions` (migration 0017) on hard
       bounce/complaint; pre-send suppression check; Sentry alerts. Needs `RESEND_WEBHOOK_SECRET` +
       Resend webhook → `/api/webhooks/resend` to activate. Fallback mailer deferred.
+    - **Tenant-isolation test suite ✅ DONE (merged, PR #30 `dcdeda2`):** data-layer INV-3 tests
+      (`apps/api/src/tenant-isolation.test.ts`) — org-scoped catalog/reporting/refund paths refuse
+      another org's data; complements the authz-chokepoint tests in identity.test.ts.
     - **Remaining 9.6:** dead-letter handling for jobs, MFA enforcement (org/admin), Redis-backed rate
-      limiting, kill switch/maintenance mode, tenant-isolation test suite, fallback mailer.
+      limiting, kill switch/maintenance mode, fallback mailer.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
