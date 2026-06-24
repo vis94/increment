@@ -6,13 +6,17 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { configureHardening } from './shared/http-hardening';
+import { createAppLogger } from './shared/logger';
 import { requestContextMiddleware } from './shared/request-context';
 import { localUploadsDir } from './shared/storage/local-storage.provider';
 
 async function bootstrap() {
   // rawBody:true preserves the exact request bytes so the Stripe webhook signature can be
   // verified against them (HR-5) — the parsed JSON body is still available for other routes.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  // bufferLogs holds early logs until our structured logger is wired, so even bootstrap logs are
+  // emitted as correlation-aware JSON in prod (9.1).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true, bufferLogs: true });
+  app.useLogger(createAppLogger());
   app.enableShutdownHooks(); // graceful drain on SIGTERM (rolling deploys)
 
   // Phase 9.0 — security headers, CORS allowlist, trust-proxy, body-size limits (preserving the
