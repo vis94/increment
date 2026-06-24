@@ -726,6 +726,12 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-23 — **Phase 9.6 (tenant isolation) — INV-3 data-layer test suite (merged to `main`, PR #30).**
+  Test-only. Second line of defense beyond the authz chokepoint (`can()`/`PermissionsGuard`, covered in
+  `identity.test.ts`): `apps/api/src/tenant-isolation.test.ts` proves the org-scoped service/query paths
+  themselves refuse another org's data — catalog `getEventDetail`/`updateEvent` (→ NotFound), reporting
+  `getOrderDetail` (→ null), refund `refundOrder` (→ NotFound before reaching settlement). Each pairs an
+  owner-org positive control with the cross-tenant denial.
 - 2026-06-23 — **Phase 9.6 (delivery reliability) — bounce/complaint suppression (merged to `main`,
   PR #27).** The ticket is the email, so a silently-failing send strands a paid buyer. New
   `MailProvider.verifyWebhook` seam (Resend signs via Svix; both SDKs stay in notifications, HR-2) →
