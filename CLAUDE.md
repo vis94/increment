@@ -293,8 +293,12 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     - **Tenant-isolation test suite ✅ DONE (merged, PR #30 `dcdeda2`):** data-layer INV-3 tests
       (`apps/api/src/tenant-isolation.test.ts`) — org-scoped catalog/reporting/refund paths refuse
       another org's data; complements the authz-chokepoint tests in identity.test.ts.
+    - **Kill switch / maintenance mode ✅ DONE (merged, PR #32 `4d5ff14`):** global `platform_flags`
+      (migration 0018) + `shared/platform-flags.ts`; `platform:maintenance` perm; `GET/POST
+      /admin/maintenance` (audit-logged); createHold/createOrder → 503 when on (webhook finalization
+      NOT gated). Toggle via the admin API; no web UI yet.
     - **Remaining 9.6:** dead-letter handling for jobs, MFA enforcement (org/admin), Redis-backed rate
-      limiting, kill switch/maintenance mode, fallback mailer.
+      limiting, fallback mailer.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)
