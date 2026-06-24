@@ -10,3 +10,4 @@ export * from './notifications';
 export * from './audit';
 export * from './outbox';
 export * from './marketing';
+export * from './platform';

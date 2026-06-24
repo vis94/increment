@@ -29,6 +29,11 @@ interface FeeOverrideDto {
   feeFlatCents?: number | null;
 }
 
+interface MaintenanceDto {
+  enabled?: boolean;
+  note?: string;
+}
+
 // Platform-admin console API (Phase 6, ADR-012). Every route requires a PLATFORM-scoped
 // permission, which only platform.admin holds (INV-6) — org members, even owners, are 403'd
 // because the org:* admin keys are never in their per-org permission set. The :orgId param lets
@@ -111,6 +116,25 @@ export class AdminController {
   resetConnect(@Param('orgId') orgId: string, @Req() req: RequestWithPrincipal) {
     return this.admin.resetConnect({
       orgId,
+      actorUserId: req.principal!.userId,
+      ip: clientIp(req),
+    });
+  }
+
+  // Global maintenance-mode kill switch (9.6). GET reads current state; POST toggles it (audit-logged).
+  @Get('maintenance')
+  @RequirePermissions(PERMISSIONS.MAINTENANCE)
+  getMaintenance() {
+    return this.admin.getMaintenance();
+  }
+
+  @Post('maintenance')
+  @RequirePermissions(PERMISSIONS.MAINTENANCE)
+  setMaintenance(@Body() body: MaintenanceDto = {}, @Req() req: RequestWithPrincipal) {
+    if (typeof body.enabled !== 'boolean') throw new BadRequestException('enabled (boolean) is required');
+    return this.admin.setMaintenance({
+      enabled: body.enabled,
+      note: body.note?.trim() || null,
       actorUserId: req.principal!.userId,
       ip: clientIp(req),
     });
