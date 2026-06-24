@@ -726,6 +726,19 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-24 — **Phase 9.1 (observability) — correlation IDs + structured JSON logging (merged to
+  `main`, PR #43).** First 9.1 slice (code-only, no vendor). The per-request ALS context
+  (`shared/request-context`) now carries a `requestId`: an inbound `x-request-id` is honored when sane
+  (anchored charset/length bound → no log injection), else a UUID is generated; it's echoed on the
+  `x-request-id` response header. Used for log/error CORRELATION only — never authz/audit identity —
+  and best-effort until the deferred edge/locked-origin (9.0) lands. New `shared/logger.ts` subclasses
+  Nest 11's native `json` ConsoleLogger to stamp `requestId` on every record (omitted outside a request
+  scope); JSON in prod (or `LOG_FORMAT=json`), pretty in dev; wired in `main.ts` (app.useLogger +
+  bufferLogs) and `worker.ts` (Logger.overrideLogger). `AllExceptionsFilter` surfaces `requestId` in
+  the 4xx/DomainError/500 envelopes + tags the Sentry event (no PII; `sendDefaultPii` stays false).
+  Live-verified (boot + JSON logs + header echo). `/code-review` self-review applied. **Next 9.1:**
+  propagate the id HTTP→jobs (outbox), then a log platform + alerting + OTel tracing + IR runbook +
+  status page.
 - 2026-06-24 — **Phase 9.6 (delivery resilience) — FallbackMailProvider (merged to `main`, PR #41).**
   The ticket *is* the email, so a primary-ESP send failure must not silently strand a buyer. New
   `FallbackMailProvider` composes a primary + secondary `MailProvider` behind the existing seam:
