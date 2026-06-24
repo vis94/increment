@@ -303,7 +303,12 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
     - **Redis-backed rate limiting ✅ DONE (merged, PR #36 `9e45f2b`):** store seam
       (`shared/rate-limit.store.ts`) — in-memory dev/tests, Redis (global across replicas) when
       REDIS_URL set; atomic Lua, fails-OPEN, `req.ip` de-spoofed; bucket-per-route.
-    - **Remaining 9.6:** MFA enforcement (org/admin), fallback mailer, + dead-letter replay endpoint.
+    - **MFA enforcement ✅ DONE (merged, PR #38 `7705f1a`):** Clerk `twoFactorEnabled` →
+      `Principal.mfaEnabled`; PermissionsGuard demands 2FA for sensitive perms (safe-by-default
+      `mfa.ts`); env-gated `MFA_ENFORCEMENT=on` (default off — enrol in Clerk first); platform admins
+      not exempt; 403 `mfa_required`.
+    - **Remaining 9.6:** fallback mailer + dead-letter replay endpoint (both small follow-ups).
+      **9.6 substantively complete.**
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)

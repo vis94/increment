@@ -726,6 +726,15 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-24 — **Phase 9.6 (MFA enforcement) — 2FA required for privileged actions (merged to `main`,
+  PR #38).** The Clerk provider reports `twoFactorEnabled` (HR-7, no extra call) → `Principal.mfaEnabled`
+  (set in AuthGuard from the verified session; defaults false everywhere else). The `PermissionsGuard`,
+  after authorizing, demands MFA for sensitive permissions — safe-by-default policy in `mfa.ts` (every
+  permission requires MFA except a small read/scan allowlist). Env-gated (`MFA_ENFORCEMENT=on`, default
+  OFF) for staged rollout (enrol admins/organizers in Clerk first, else they'd be locked out of
+  sensitive actions). A gated request gets 403 `mfa_required`; sign-in + read-only stay open. Platform
+  admins are NOT exempt (gate runs after the can() bypass). `/code-review` clean (no bypass/lockout).
+  **To activate:** enable MFA in Clerk + enrol, then set `MFA_ENFORCEMENT=on`.
 - 2026-06-24 — **Phase 9.6 (rate limiting) — Redis-backed, global across replicas (merged to `main`,
   PR #36).** The limiter was in-memory/per-instance (real limit = N× the configured value with N
   replicas). New store seam (`shared/rate-limit.store.ts`): in-memory for dev/tests, Redis-backed when
