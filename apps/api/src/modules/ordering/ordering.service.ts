@@ -6,10 +6,12 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
+import { isMaintenanceMode } from '../../shared/platform-flags';
 import { holdGroups, holds, orders } from '../../db/schema/ordering';
 import { processedWebhookEvents } from '../../db/schema/settlement';
 // Catalog data (events, ticket types, prices) is read through the CatalogProvider seam (HR-2),
@@ -70,6 +72,8 @@ export class OrderingService {
     lines: HoldLine[];
     sessionId?: string | null; // browser session, for funnel stitching (optional)
   }): Promise<{ holdGroupId: string; expiresAt: Date }> {
+    // Global kill switch (9.6) — halt all new sales platform-wide without a deploy.
+    if (await isMaintenanceMode(this.db)) throw new ServiceUnavailableException('maintenance.active');
     if (!params.eventId) throw new BadRequestException('eventId is required');
     if (!params.lines?.length) throw new BadRequestException('at least one line item is required');
 
@@ -125,6 +129,8 @@ export class OrderingService {
     address?: TaxAddress | null; // buyer billing address for sales-tax nexus (ADR-011)
     sessionId?: string | null; // browser session for funnel stitching (best-effort; never affects the sale)
   }): Promise<{ orderId: string; clientSecret: string; amountCents: number }> {
+    // Global kill switch (9.6) — no new orders while maintenance mode is on.
+    if (await isMaintenanceMode(this.db)) throw new ServiceUnavailableException('maintenance.active');
     const [group] = await this.db
       .select()
       .from(holdGroups)
@@ -291,6 +297,8 @@ export class OrderingService {
   // Webhook completion (§7.3 phase 3, HR-5). Verified+normalized upstream by the controller.
   // Dedup (processed_webhook_events) and the status-guarded state transition run in ONE tx so
   // a duplicate/retried delivery is exactly-once (F6) and a mid-flight failure replays (F5).
+  // NOTE: this path is deliberately NOT gated by maintenance mode (the kill switch only stops NEW
+  // holds/orders) — an already-paid order MUST still finalize + issue tickets during maintenance.
   async handleSettlementEvent(
     evt: SettlementEvent,
   ): Promise<{ status: 'finalized' | 'payment_failed' | 'duplicate' | 'ignored' }> {

@@ -4,6 +4,7 @@ import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { DB } from '../../db/db.module';
 import { auditLog } from '../../db/schema/audit';
 import { recordAudit } from '../../shared/audit';
+import { getMaintenanceState, setMaintenanceMode, type MaintenanceState } from '../../shared/platform-flags';
 import {
   createOrganization,
   getOrganizationForAdmin,
@@ -198,5 +199,32 @@ export class AdminService {
       .where(conds.length ? and(...conds) : undefined)
       .orderBy(desc(auditLog.createdAt))
       .limit(limit);
+  }
+
+  // Global maintenance-mode kill switch (9.6) — halts ALL new holds/orders platform-wide without a
+  // deploy (incident safety valve; distinct from per-org suspend). Audit-logged (INV-9), atomically.
+  async setMaintenance(input: {
+    enabled: boolean;
+    note: string | null;
+    actorUserId: string;
+    ip: string | null;
+  }): Promise<MaintenanceState> {
+    return this.db.transaction(async (tx) => {
+      const state = await setMaintenanceMode(tx, { enabled: input.enabled, note: input.note });
+      await recordAudit(tx, {
+        action: 'maintenance.toggle',
+        actorUserId: input.actorUserId,
+        actorType: 'ADMIN',
+        targetType: 'platform',
+        targetId: 'global',
+        metadata: { enabled: input.enabled, note: input.note },
+        ip: input.ip,
+      });
+      return state;
+    });
+  }
+
+  getMaintenance(): Promise<MaintenanceState> {
+    return getMaintenanceState(this.db);
   }
 }
