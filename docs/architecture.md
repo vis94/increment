@@ -726,6 +726,15 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-24 — **Phase 9.6 (kill switch) — global maintenance mode (merged to `main`, PR #32).**
+  Incident safety valve: a platform admin can halt ALL new holds/orders platform-wide without a deploy
+  (distinct from per-org suspend). Cross-cutting `platform_flags` table (migration `0018`) +
+  `shared/platform-flags.ts` (admin writes, ordering reads; HR-2, like the audit log). New PLATFORM-scoped
+  `platform:maintenance` permission (data-only, INV-6; auto-granted to platform.admin). `GET/POST
+  /admin/maintenance` (audit-logged INV-9, atomic with the toggle). `OrderingService.createHold`/
+  `createOrder` throw 503 when on; the **Stripe webhook finalization path is deliberately NOT gated**
+  (already-paid orders still finalize + issue tickets during maintenance) — documented inline.
+  `/code-review` clean (gate placement, RBAC, audit atomicity, HR-2 verified).
 - 2026-06-23 — **Phase 9.6 (tenant isolation) — INV-3 data-layer test suite (merged to `main`, PR #30).**
   Test-only. Second line of defense beyond the authz chokepoint (`can()`/`PermissionsGuard`, covered in
   `identity.test.ts`): `apps/api/src/tenant-isolation.test.ts` proves the org-scoped service/query paths
