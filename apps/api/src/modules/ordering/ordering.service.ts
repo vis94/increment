@@ -297,6 +297,8 @@ export class OrderingService {
   // Webhook completion (§7.3 phase 3, HR-5). Verified+normalized upstream by the controller.
   // Dedup (processed_webhook_events) and the status-guarded state transition run in ONE tx so
   // a duplicate/retried delivery is exactly-once (F6) and a mid-flight failure replays (F5).
+  // NOTE: this path is deliberately NOT gated by maintenance mode (the kill switch only stops NEW
+  // holds/orders) — an already-paid order MUST still finalize + issue tickets during maintenance.
   async handleSettlementEvent(
     evt: SettlementEvent,
   ): Promise<{ status: 'finalized' | 'payment_failed' | 'duplicate' | 'ignored' }> {

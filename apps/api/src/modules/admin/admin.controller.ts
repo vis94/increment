@@ -131,7 +131,7 @@ export class AdminController {
   @Post('maintenance')
   @RequirePermissions(PERMISSIONS.MAINTENANCE)
   setMaintenance(@Body() body: MaintenanceDto = {}, @Req() req: RequestWithPrincipal) {
-    if (typeof body.enabled !== 'boolean') throw new BadRequestException('enabled (boolean) is required');
+    if (typeof body.enabled !== 'boolean') throw new BadRequestException('enabled must be a boolean');
     return this.admin.setMaintenance({
       enabled: body.enabled,
       note: body.note?.trim() || null,
