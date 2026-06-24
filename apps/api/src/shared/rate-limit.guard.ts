@@ -6,75 +6,39 @@ import {
   Injectable,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { getRateLimitStore } from './rate-limit.store';
 
-// ─── Rate limiting / bot defense (Phase 3) ───────────────────────────────────
-// Per-IP sliding-window limiter for the hot, public, abusable checkout endpoints
-// (POST /holds, POST /orders). In-memory and therefore PER-INSTANCE — adequate bot defense at
-// our scale (steady long-tail, not festival onsales). It is a deliberate seam: when a hot-event
-// onsale needs GLOBAL limits across replicas, a Redis-backed store drops in behind this same
-// guard (ADR-003, same philosophy as the inventory/queue seams). Pure + unit-testable.
-
-export class SlidingWindowLimiter {
-  private readonly hits = new Map<string, number[]>();
-  private sweepCounter = 0;
-
-  constructor(
-    private readonly limit: number,
-    private readonly windowMs: number,
-  ) {}
-
-  /** Allowed? Records the hit and returns true; returns false when the key is over the limit. */
-  check(key: string, now: number = Date.now()): boolean {
-    const cutoff = now - this.windowMs;
-    const recent = (this.hits.get(key) ?? []).filter((t) => t > cutoff);
-    if (recent.length >= this.limit) {
-      this.hits.set(key, recent); // persist the pruned list; no new hit recorded
-      return false;
-    }
-    recent.push(now);
-    this.hits.set(key, recent);
-    this.maybeSweep(now);
-    return true;
-  }
-
-  // Bound memory: occasionally drop keys whose hits have all aged out of the window.
-  private maybeSweep(now: number): void {
-    if (++this.sweepCounter < 1000) return;
-    this.sweepCounter = 0;
-    const cutoff = now - this.windowMs;
-    for (const [k, arr] of this.hits) {
-      if (arr.every((t) => t <= cutoff)) this.hits.delete(k);
-    }
-  }
-}
+// ─── Rate limiting / bot defense (Phase 3, Redis-backed 9.6) ─────────────────
+// Per-IP limiter for the hot, public, abusable checkout endpoints (POST /holds, /orders, …).
+// The store is a seam (rate-limit.store.ts): in-memory (per-instance) for dev/tests, Redis-backed
+// (GLOBAL across replicas) when REDIS_URL is set — so the configured limit is the REAL limit once
+// the API runs more than one instance, not N× it (ADR-003).
 
 export interface RateLimitOptions {
   limit: number;
   windowMs: number;
+  // Distinguishes routes in the shared store, so /holds and /orders don't share a bucket.
+  bucket: string;
 }
 
-// The originating client IP from the proxy chain. Render/Vercel set X-Forwarded-For; its
-// leftmost entry is the real client. We read the header directly rather than relying on
-// Express `trust proxy` so the limiter is correct behind the managed-split topology (ADR-010).
+// The originating client IP. `req.ip` is de-spoofed by Express `trust proxy` (set in
+// configureHardening, 9.0a), so it reflects the real client behind Render/Cloudflare — and a
+// client can't evade per-IP limits by forging X-Forwarded-For.
 export function clientIp(req: Request): string {
-  const xff = req.headers['x-forwarded-for'];
-  const first = Array.isArray(xff) ? xff[0] : xff?.split(',')[0];
-  return (first?.trim() || req.ip || req.socket?.remoteAddress || 'unknown') as string;
+  return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
-// Use as an INSTANCE guard so each protected route gets its own bucket/limit, e.g.
-//   @UseGuards(new RateLimitGuard({ limit: 20, windowMs: 60_000 }))
+// Use as an INSTANCE guard so each protected route sets its own limit/bucket, e.g.
+//   @UseGuards(new RateLimitGuard({ bucket: 'holds', limit: 20, windowMs: 60_000 }))
 @Injectable()
 export class RateLimitGuard implements CanActivate {
-  private readonly limiter: SlidingWindowLimiter;
+  constructor(private readonly opts: RateLimitOptions) {}
 
-  constructor(opts: RateLimitOptions) {
-    this.limiter = new SlidingWindowLimiter(opts.limit, opts.windowMs);
-  }
-
-  canActivate(ctx: ExecutionContext): boolean {
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest<Request>();
-    if (!this.limiter.check(clientIp(req))) {
+    const key = `${this.opts.bucket}:${clientIp(req)}`;
+    const allowed = await getRateLimitStore().hit(key, this.opts.limit, this.opts.windowMs);
+    if (!allowed) {
       throw new HttpException(
         'Too many requests — please slow down and try again in a moment.',
         HttpStatus.TOO_MANY_REQUESTS,

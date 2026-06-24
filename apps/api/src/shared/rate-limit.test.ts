@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SlidingWindowLimiter } from './rate-limit.guard';
+import { SlidingWindowLimiter } from './rate-limit.store';
 
 test('allows up to the limit, then blocks further requests in the window', () => {
   const l = new SlidingWindowLimiter(3, 1000);
