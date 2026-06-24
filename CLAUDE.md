@@ -299,7 +299,7 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
       NOT gated). Toggle via the admin API; no web UI yet.
     - **Dead-letter + retry ✅ DONE (merged, PR #34 `30046d8`):** durable money/delivery jobs retry 5×
       then dead-letter to `dead_letter_jobs` (migration 0019) + Sentry alert (`shared/queue/dead-letter.ts`);
-      send-invitation retryLimit 0 (not idempotent). Replay endpoint = follow-up.
+      send-invitation retryLimit 0 (not idempotent).
     - **Redis-backed rate limiting ✅ DONE (merged, PR #36 `9e45f2b`):** store seam
       (`shared/rate-limit.store.ts`) — in-memory dev/tests, Redis (global across replicas) when
       REDIS_URL set; atomic Lua, fails-OPEN, `req.ip` de-spoofed; bucket-per-route.
@@ -307,8 +307,17 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
       `Principal.mfaEnabled`; PermissionsGuard demands 2FA for sensitive perms (safe-by-default
       `mfa.ts`); env-gated `MFA_ENFORCEMENT=on` (default off — enrol in Clerk first); platform admins
       not exempt; 403 `mfa_required`.
-    - **Remaining 9.6:** fallback mailer + dead-letter replay endpoint (both small follow-ups).
-      **9.6 substantively complete.**
+    - **Dead-letter replay endpoint ✅ DONE (merged, PR #40 `1666fd4`):** platform-admin `GET
+      /admin/dead-letter` + `POST /admin/dead-letter/:id/replay` re-enqueue an exhausted job via the
+      transactional outbox (HR-6), stamp `resolved_at`, audit `dlq.replay` (INV-9, with payload
+      `organizationId`); data-only perms `dlq:view`/`dlq:replay`, both MFA-gated. No schema change.
+    - **FallbackMailProvider ✅ DONE (merged, PR #41 `92d3cdc`):** wraps primary+secondary `MailProvider`
+      (send → fallback on failure → rethrow-if-both-fail, Sentry-alerted); `verifyWebhook` stays on
+      primary. Wired in `create-mail-provider` but inert until a concrete secondary is added —
+      `createSecondaryMailProvider()` is the extension point (**TODO:** SMTP/nodemailer provider).
+    - **9.6 COMPLETE.** Next Phase 9: **9.1 observability** (log platform + correlation IDs + tracing +
+      alerting + status page) → 9.2 DR → 9.3 security → 9.7 legal; 9.0 edge WAF still deferred
+      (Cloudflare/domain). One open TODO carried forward: the SMTP fallback mail provider.
 
 Work **one phase at a time**, each on its own branch (`phase-N-*`, stacked on the prior).
 **Phases 0–5 are merged on `main` and live-verified on staging.** Phase 2 (PR #1) and Phase 3 (PR #2)

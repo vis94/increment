@@ -726,6 +726,29 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-24 — **Phase 9.6 (delivery resilience) — FallbackMailProvider (merged to `main`, PR #41).**
+  The ticket *is* the email, so a primary-ESP send failure must not silently strand a buyer. New
+  `FallbackMailProvider` composes a primary + secondary `MailProvider` behind the existing seam:
+  `send()` tries the primary and, on failure, falls back to the secondary (Sentry-alerts so the
+  outage stays visible); if BOTH fail it rethrows so the worker retries → dead-letters (job never
+  lost). `verifyWebhook` stays on the primary (it owns the Svix signing secret). `create-mail-provider`
+  wraps the primary only when a secondary is configured; with none (default today) the primary is
+  returned unwrapped, so the wrapper is inert until a concrete second transport is added.
+  `createSecondaryMailProvider()` is the documented extension point — **TODO:** an SMTP/nodemailer
+  provider there activates cross-provider failover (decision: wrapper now, provider later). No schema
+  change, no new dependency, no live-path behavior change today.
+- 2026-06-24 — **Phase 9.6 (queue reliability) — dead-letter replay endpoint (merged to `main`, PR
+  #40).** Completes the retry/dead-letter work (PR #34): a job that exhausted its retries and landed in
+  `dead_letter_jobs` was inert. New platform-admin surface `GET /admin/dead-letter` (filter by
+  queue/resolved) + `POST /admin/dead-letter/:id/replay`. Replay re-enqueues the original payload
+  through the **transactional outbox** (HR-6 — the API never talks to pg-boss directly; the worker relay
+  drains it), stamps `resolved_at`, and audit-logs `dlq.replay` (INV-9, carrying the payload's
+  `organizationId` for org-scoped traceability INV-3) — all in one tx, `FOR UPDATE` on the row. Guards:
+  row exists, not already resolved (no double replay), queue is a known durable job (unknown queues
+  never silently re-enqueued). New data-only perms `dlq:view`/`dlq:replay` (INV-6, platform.admin via
+  `Object.values(PERMISSIONS)`), both MFA-gated. `/code-review` self-review applied (NaN-`limit` guard,
+  audit org scope, idempotency-comment accuracy). No schema change (`dead_letter_jobs` since `0019`).
+  **This closes out Phase 9.6 (money-safety & delivery) — substantively complete.**
 - 2026-06-24 — **Phase 9.6 (MFA enforcement) — 2FA required for privileged actions (merged to `main`,
   PR #38).** The Clerk provider reports `twoFactorEnabled` (HR-7, no extra call) → `Principal.mfaEnabled`
   (set in AuthGuard from the verified session; defaults false everywhere else). The `PermissionsGuard`,
