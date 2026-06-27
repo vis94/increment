@@ -126,8 +126,8 @@ export default async function EventPublicPage({
           <span className="text-foreground">{event.title}</span>
         </div>
 
-        {/* TWO-COLUMN LAYOUT */}
-        <div className="grid gap-10 px-6 pb-16 pt-6 sm:px-10 lg:grid-cols-[1fr_360px] lg:gap-12">
+        {/* TWO-COLUMN LAYOUT — extra bottom padding below lg clears the fixed mobile price bar. */}
+        <div className="grid gap-10 px-6 pb-28 pt-6 sm:px-10 lg:grid-cols-[1fr_360px] lg:gap-12 lg:pb-16">
           {/* ── LEFT: event content ── */}
           <div className="min-w-0 space-y-11">
             {/* HERO */}
