@@ -141,6 +141,13 @@
       "when": 1782322458994,
       "tag": "0019_bouncy_captain_cross",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1782536104869,
+      "tag": "0020_known_anthem",
+      "breakpoints": true
     }
   ]
 }

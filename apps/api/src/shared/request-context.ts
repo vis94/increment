@@ -28,6 +28,14 @@ export function getRequestId(): string | undefined {
   return storage.getStore()?.requestId;
 }
 
+// Open an ALS scope carrying a given correlation id, with no HTTP origin (ip/UA null). Used by the
+// worker (9.1) to run a job under the correlation id propagated from the originating request, so the
+// job's logs share that id. Anything the job enqueues in turn (getRequestId) inherits it, carrying
+// correlation down a whole HTTP→job→job chain.
+export function runWithRequestId<T>(requestId: string, fn: () => T): T {
+  return storage.run({ requestId, ip: null, userAgent: null }, fn);
+}
+
 const REQUEST_ID_HEADER = 'x-request-id';
 // An inbound id (set by an upstream edge/load-balancer) is honored so correlation spans the whole
 // hop, but only if it's sane — the anchored charset/length bound blocks newline/CR/oversize log

@@ -3,8 +3,11 @@ import './instrument'; // Sentry — load before the queue/db modules so instrum
 import * as Sentry from '@sentry/node';
 import type PgBoss from 'pg-boss';
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { createAppLogger } from './shared/logger';
+import { runWithRequestId } from './shared/request-context';
+import { runWithJobCorrelation } from './shared/queue/job-context';
 import { createBoss, PgBossQueue } from './shared/queue/pg-boss.queue';
 import { JOB } from './shared/queue/queue';
 import { drainOutbox } from './shared/queue/outbox';
@@ -39,35 +42,43 @@ async function main() {
   });
   await boss.start();
 
-  // Report a job handler's failures to Sentry (no-op without SENTRY_DSN) before re-throwing, so
-  // pg-boss still retries. Without this, a failing money/delivery job (issue-tickets, refunds…)
-  // would only show up in the worker's stdout buffer.
-  const captured =
-    <T>(fn: PgBoss.WorkHandler<T>): PgBoss.WorkHandler<T> =>
+  // Wrap a single-job handler: run it under the correlation id propagated from the originating
+  // request (9.1) so the job's logs — and anything it enqueues in turn — share that id, and report
+  // failures to Sentry (no-op without SENTRY_DSN) before re-throwing so pg-boss still retries.
+  // Without the Sentry capture, a failing money/delivery job (issue-tickets, refunds…) would only
+  // show up in the worker's stdout buffer.
+  const job =
+    <T extends object>(fn: (data: T) => Promise<void>): PgBoss.WorkHandler<T> =>
     async (jobs) => {
-      try {
-        return await fn(jobs);
-      } catch (err) {
-        Sentry.captureException(err);
-        throw err;
+      for (const j of jobs) {
+        await runWithJobCorrelation(j.data, async () => {
+          try {
+            await fn(j.data as T);
+          } catch (err) {
+            Sentry.captureException(err);
+            throw err;
+          }
+        });
       }
     };
 
   // Scheduled jobs additionally send Sentry cron check-ins, so a sweeper that silently stops
-  // running pages us — a stalled hold-sweeper means held inventory never returns to AVAILABLE.
+  // running pages us — a stalled hold-sweeper means held inventory never returns to AVAILABLE. Each
+  // run gets its own correlation id (9.1) so its logs (and anything it enqueues) are grouped.
   const monitored =
     (monitorSlug: string, fn: () => Promise<void>) =>
-    async (): Promise<void> => {
-      const checkInId = Sentry.captureCheckIn({ monitorSlug, status: 'in_progress' });
-      try {
-        await fn();
-        Sentry.captureCheckIn({ checkInId, monitorSlug, status: 'ok' });
-      } catch (err) {
-        Sentry.captureException(err); // capture details first, then mark the monitor failed
-        Sentry.captureCheckIn({ checkInId, monitorSlug, status: 'error' });
-        throw err;
-      }
-    };
+    async (): Promise<void> =>
+      runWithRequestId(randomUUID(), async () => {
+        const checkInId = Sentry.captureCheckIn({ monitorSlug, status: 'in_progress' });
+        try {
+          await fn();
+          Sentry.captureCheckIn({ checkInId, monitorSlug, status: 'ok' });
+        } catch (err) {
+          Sentry.captureException(err); // capture details first, then mark the monitor failed
+          Sentry.captureCheckIn({ checkInId, monitorSlug, status: 'error' });
+          throw err;
+        }
+      });
 
   // pg-boss v10 requires each queue to exist before work/schedule/send (older versions
   // auto-created them; the schedule table has an FK to queue(name)). createQueue is
@@ -149,12 +160,9 @@ async function main() {
   const signer = createTicketSigner();
   await boss.work(
     JOB.ISSUE_TICKETS,
-    captured(async (jobs) => {
-      for (const job of jobs) {
-        const { orderId } = job.data as { orderId: string };
-        const { issued } = await issueTicketsForOrder(db, signer, { orderId });
-        if (issued > 0) log.log(`Issued ${issued} ticket(s) for order ${orderId}`);
-      }
+    job<{ orderId: string }>(async ({ orderId }) => {
+      const { issued } = await issueTicketsForOrder(db, signer, { orderId });
+      if (issued > 0) log.log(`Issued ${issued} ticket(s) for order ${orderId}`);
     }),
   );
 
@@ -163,12 +171,9 @@ async function main() {
   // with the order → REFUNDED write (HR-6).
   await boss.work(
     JOB.REVOKE_TICKETS,
-    captured(async (jobs) => {
-      for (const job of jobs) {
-        const { orderId, organizationId } = job.data as { orderId: string; organizationId: string };
-        const { revoked } = await revokeTicketsForOrder(db, { orderId, organizationId });
-        if (revoked > 0) log.log(`Revoked ${revoked} ticket(s) for order ${orderId}`);
-      }
+    job<{ orderId: string; organizationId: string }>(async ({ orderId, organizationId }) => {
+      const { revoked } = await revokeTicketsForOrder(db, { orderId, organizationId });
+      if (revoked > 0) log.log(`Revoked ${revoked} ticket(s) for order ${orderId}`);
     }),
   );
 
@@ -177,17 +182,12 @@ async function main() {
   const settlement = createSettlementProvider();
   await boss.work(
     JOB.CANCEL_EVENT_REFUNDS,
-    captured(async (jobs) => {
-      for (const job of jobs) {
-        const { eventId, organizationId, actorUserId } = job.data as {
-          eventId: string;
-          organizationId: string;
-          actorUserId: string;
-        };
+    job<{ eventId: string; organizationId: string; actorUserId: string }>(
+      async ({ eventId, organizationId, actorUserId }) => {
         const { refunded } = await refundCancelledEventOrders(db, settlement, { eventId, organizationId, actorUserId });
         if (refunded > 0) log.log(`Refunded ${refunded} order(s) for cancelled event ${eventId}`);
-      }
-    }),
+      },
+    ),
   );
 
   // 9.6 webhook safety-net — every 15 min, find PENDING_PAYMENT orders whose succeeded webhook
@@ -222,12 +222,9 @@ async function main() {
   const mail = createMailProvider();
   await boss.work(
     JOB.SEND_CONFIRMATION,
-    captured(async (jobs) => {
-      for (const job of jobs) {
-        const { orderId } = job.data as { orderId: string };
-        const { sent } = await sendOrderConfirmation(db, mail, { orderId });
-        if (sent) log.log(`Sent order confirmation for ${orderId}`);
-      }
+    job<{ orderId: string }>(async ({ orderId }) => {
+      const { sent } = await sendOrderConfirmation(db, mail, { orderId });
+      if (sent) log.log(`Sent order confirmation for ${orderId}`);
     }),
   );
 
@@ -235,12 +232,9 @@ async function main() {
   // in-tx with the invitation; skips if the invite is no longer pending.
   await boss.work(
     JOB.SEND_INVITATION,
-    captured(async (jobs) => {
-      for (const job of jobs) {
-        const { invitationId } = job.data as { invitationId: string };
-        const { sent } = await sendInvitationEmail(db, mail, { invitationId });
-        if (sent) log.log(`Sent invitation email for ${invitationId}`);
-      }
+    job<{ invitationId: string }>(async ({ invitationId }) => {
+      const { sent } = await sendInvitationEmail(db, mail, { invitationId });
+      if (sent) log.log(`Sent invitation email for ${invitationId}`);
     }),
   );
 

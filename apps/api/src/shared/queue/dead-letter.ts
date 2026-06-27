@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/node';
 import { Logger } from '@nestjs/common';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { deadLetterJobs } from '../../db/schema/outbox';
+import { stripCorrelation } from './job-context';
 
 type AnyDb = PgDatabase<any, any, any>;
 
@@ -20,7 +21,9 @@ export async function recordDeadLetter(
     await db.insert(deadLetterJobs).values({
       queue: entry.queue,
       jobId: entry.jobId ?? null,
-      data: entry.data ?? {},
+      // Strip the infra-only correlation key (9.1) the relay merged into the wire payload, so the
+      // persisted (ops-/replay-visible) data is the clean original business payload.
+      data: stripCorrelation(entry.data) ?? {},
     });
     log.error(`Dead-lettered job from "${entry.queue}" (id=${entry.jobId ?? 'n/a'}) — exhausted retries`);
     Sentry.captureMessage(
