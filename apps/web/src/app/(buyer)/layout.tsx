@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { hanken, jetbrains } from '../fonts';
 import { ServiceWorkerGuard } from '@/components/ServiceWorkerGuard';
 import { BuyerFooter, BuyerNav } from './_components/site-chrome';
+import { MobileTabBar } from './_components/mobile-tab-bar';
 import { DemographicsOnboarding } from './_components/DemographicsOnboarding';
 import '../globals.css';
 
@@ -22,9 +23,12 @@ function Shell({ children, clerkEnabled }: { children: React.ReactNode; clerkEna
       <body>
         <div className="theme-buyer font-sans flex min-h-screen flex-col bg-background text-foreground">
           <BuyerNav />
-          <div className="flex-1">{children}</div>
+          {/* Pad the bottom on mobile so the fixed tab bar never covers page content. */}
+          <div className="flex-1 pb-20 md:pb-0">{children}</div>
           <BuyerFooter />
         </div>
+        {/* Mobile-only bottom tab bar (app shell); the desktop nav takes over at md+. */}
+        <MobileTabBar />
         {/* Post-signup demographics prompt — needs ClerkProvider (signed-in check), so only when configured. */}
         {clerkEnabled && <DemographicsOnboarding />}
         <ServiceWorkerGuard />

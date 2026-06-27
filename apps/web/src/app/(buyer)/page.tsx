@@ -8,6 +8,11 @@ import { EmptyState } from '@/components/EmptyState';
 // SEO + freshness (§5A). Renders real data for date/title/organizer/price; event imagery,
 // categories, and "selling fast" tags are placeholders until their backend fields land
 // (next step — imageUrl expand-migration etc.).
+//
+// Two layouts, one data fetch: <MobileDiscover> (base breakpoint — design "Increment Discovery
+// Mobile": single-line search, horizontal chip + trending rails, a vertical this-week list, with
+// the bottom tab bar from the (buyer) layout) and <DesktopDiscover> (md+ — the existing editorial
+// hero + multi-field search + square-card grid). Each is CSS-toggled (md:hidden / hidden md:block).
 export const dynamic = 'force-dynamic';
 
 const CATEGORIES = ['All Events', 'Music', 'Comedy', 'Sports', 'Theater', 'Nightlife'];
@@ -22,9 +27,31 @@ export default async function DiscoverPage() {
 
   const featured = events?.[0] ?? null;
   const rest = events ? events.slice(1) : [];
+  // "Trending" has no backend signal yet, so the rail is currently a slice of the same catalog
+  // (scaffold, like the category chips). It becomes a real ranking when that field lands.
+  const trending = rest.slice(0, 8);
 
   return (
-    <div className="mx-auto max-w-[1280px]">
+    <>
+      <MobileDiscover events={events} featured={featured} rest={rest} trending={trending} />
+      <DesktopDiscover events={events} featured={featured} rest={rest} />
+    </>
+  );
+}
+
+/* ── Desktop layout (md+) — existing editorial marketplace ────────────────────── */
+
+function DesktopDiscover({
+  events,
+  featured,
+  rest,
+}: {
+  events: EventCard[] | null;
+  featured: EventCard | null;
+  rest: EventCard[];
+}) {
+  return (
+    <div className="mx-auto hidden max-w-[1280px] md:block">
       {/* HERO */}
       <section className="px-6 pb-10 pt-12 sm:px-[50px] sm:pt-16">
         <p className="mb-5 font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
@@ -108,6 +135,245 @@ export default async function DiscoverPage() {
         )}
       </section>
     </div>
+  );
+}
+
+/* ── Mobile layout (docs/design — Increment Discovery Mobile) ─────────────────── */
+
+function MobileDiscover({
+  events,
+  featured,
+  rest,
+  trending,
+}: {
+  events: EventCard[] | null;
+  featured: EventCard | null;
+  rest: EventCard[];
+  trending: EventCard[];
+}) {
+  return (
+    <div className="md:hidden">
+      {/* HERO */}
+      <section className="px-5 pt-6">
+        <p className="mb-3 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+          Discover · San Francisco
+        </p>
+        <h1 className="text-[40px] font-extrabold leading-[0.98] tracking-[-0.035em]">
+          Find your
+          <br />
+          next night{' '}
+          <span style={{ color: 'var(--headline-muted)' }}>out.</span>
+        </h1>
+      </section>
+
+      {/* SEARCH — visual scaffold; wiring rides search backend work */}
+      <div className="mx-5 mt-[22px] flex items-center gap-3 rounded-[14px] border border-border bg-card px-4 py-[15px] shadow-[0_6px_20px_rgba(0,0,0,0.05)]">
+        <span aria-hidden className="text-[18px] leading-none text-muted-foreground">
+          ⌕
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-muted-foreground">
+          Artists, teams, shows…
+        </span>
+        <span className="flex-none rounded-[9px] bg-accent px-4 py-2 text-[13px] font-bold text-accent-foreground">
+          Search
+        </span>
+      </div>
+
+      {/* CATEGORY CHIPS — horizontal scroll; filtering rides category backend work */}
+      <div className="no-scrollbar mt-[18px] flex gap-[9px] overflow-x-auto px-5 pb-0.5">
+        {CATEGORIES.map((c, i) => (
+          <span
+            key={c}
+            className={
+              i === 0
+                ? 'flex-none whitespace-nowrap rounded-full bg-foreground px-[17px] py-[9px] text-sm font-semibold text-background'
+                : 'flex-none whitespace-nowrap rounded-full border border-border bg-card px-[17px] py-[9px] text-sm font-semibold text-foreground/80'
+            }
+          >
+            {c}
+          </span>
+        ))}
+      </div>
+
+      {/* FEATURED */}
+      {featured && (
+        <section className="px-5 pt-[26px]">
+          <MobileFeaturedCard event={featured} />
+        </section>
+      )}
+
+      {/* TRENDING RAIL */}
+      {trending.length > 0 && (
+        <section className="pt-[30px]">
+          <div className="mb-3.5 flex items-baseline justify-between px-5">
+            <h3 className="text-[21px] font-extrabold tracking-[-0.02em]">Trending now</h3>
+            <span className="text-[13px] font-semibold text-muted-foreground">See all →</span>
+          </div>
+          <div
+            className="no-scrollbar flex gap-3.5 overflow-x-auto px-5 pb-1"
+            style={{ scrollSnapType: 'x proximity' }}
+          >
+            {trending.map((e) => (
+              <MobileRailCard key={e.id} event={e} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* HAPPENING THIS WEEK — vertical list */}
+      <section className="px-5 pb-8 pt-8">
+        <div className="mb-4 flex items-baseline justify-between">
+          <h3 className="text-[21px] font-extrabold tracking-[-0.02em]">Happening this week</h3>
+          <span className="text-[13px] font-semibold text-muted-foreground">View all →</span>
+        </div>
+
+        {events === null ? (
+          <EmptyState
+            title="We couldn't load events just now"
+            description="Please refresh in a moment."
+          />
+        ) : events.length === 0 ? (
+          <EmptyState
+            title="No events on sale right now"
+            description="Check back soon — new events are added all the time."
+          />
+        ) : (
+          <div className="flex flex-col gap-3.5">
+            {rest.map((e) => (
+              <MobileListCard key={e.id} event={e} />
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function MobileFeaturedCard({ event }: { event: EventCard }) {
+  return (
+    <Link
+      href={`/e/${event.organization.slug}/${event.slug}`}
+      className="block overflow-hidden rounded-[18px] border border-border bg-secondary no-underline transition-transform active:scale-[0.99]"
+    >
+      <div className="relative flex aspect-[16/10] items-center justify-center overflow-hidden poster-hatch">
+        {event.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- organizer-supplied arbitrary URL
+          <img
+            src={event.imageUrl}
+            alt={event.title}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
+            festival hero image
+          </span>
+        )}
+        <span className="absolute left-3.5 top-3.5 rounded-[7px] bg-accent px-[11px] py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-accent-foreground">
+          Featured
+        </span>
+      </div>
+      <div className="p-5 pb-[22px]">
+        <div className="mb-2.5 font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
+          {shortDate(event.startsAt, event.timezone)} · {locationLabel(event)}
+        </div>
+        <h2 className="mb-2.5 text-[30px] font-extrabold leading-none tracking-[-0.03em]">
+          {event.title}
+        </h2>
+        {event.description && (
+          <p className="mb-5 text-sm leading-[1.5] text-muted-foreground line-clamp-2">
+            {event.description}
+          </p>
+        )}
+        <div className="flex items-center gap-4">
+          <span className="rounded-full bg-foreground px-[22px] py-3 text-sm font-semibold text-background">
+            Get Tickets
+          </span>
+          <PriceTag cents={event.priceFromCents} currency={event.currency} />
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+function MobileRailCard({ event }: { event: EventCard }) {
+  return (
+    <Link
+      href={`/e/${event.organization.slug}/${event.slug}`}
+      className="block w-[200px] flex-none no-underline transition-transform active:scale-[0.99]"
+      style={{ scrollSnapAlign: 'start' }}
+    >
+      <div className="relative aspect-[5/6] w-[200px] overflow-hidden rounded-[14px]">
+        {event.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- organizer-supplied arbitrary URL
+          <img
+            src={event.imageUrl}
+            alt={event.title}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center poster-hatch">
+            <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+              event poster
+            </span>
+          </div>
+        )}
+        {event.category && (
+          <span className="absolute left-[11px] top-[11px] rounded-[7px] bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-foreground backdrop-blur-sm">
+            {catLabel(event.category)}
+          </span>
+        )}
+      </div>
+      <div className="pt-3">
+        <div className="mb-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+          {shortDate(event.startsAt, event.timezone)}
+        </div>
+        <div className="mb-1 text-[17px] font-bold leading-[1.15] tracking-[-0.015em] line-clamp-2">
+          {event.title}
+        </div>
+        <div className="text-[13px] font-medium text-muted-foreground line-clamp-1">
+          {locationLabel(event)}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+function MobileListCard({ event }: { event: EventCard }) {
+  return (
+    <Link
+      href={`/e/${event.organization.slug}/${event.slug}`}
+      className="-mx-2 flex items-stretch gap-3.5 rounded-2xl p-2 no-underline transition-colors active:bg-secondary"
+    >
+      <div className="relative h-24 w-24 flex-none overflow-hidden rounded-[13px]">
+        {event.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- organizer-supplied arbitrary URL
+          <img
+            src={event.imageUrl}
+            alt={event.title}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center poster-hatch">
+            <span className="font-mono text-[8px] uppercase tracking-[0.06em] text-muted-foreground">
+              poster
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col justify-center">
+        <div className="mb-1 font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+          {shortDate(event.startsAt, event.timezone)}
+          {event.category ? ` · ${catLabel(event.category)}` : ''}
+        </div>
+        <div className="mb-1 text-[17px] font-bold leading-[1.15] tracking-[-0.015em] line-clamp-1">
+          {event.title}
+        </div>
+        <div className="mb-2 text-[13px] font-medium text-muted-foreground line-clamp-1">
+          {locationLabel(event)}
+        </div>
+        <PriceTag cents={event.priceFromCents} currency={event.currency} />
+      </div>
+    </Link>
   );
 }
 
@@ -241,6 +507,11 @@ function PriceTag({ cents, currency }: { cents: number | null; currency: string 
 }
 
 /* ── Helpers ─────────────────────────────────────────────────────────────────── */
+
+// Display label for a backend category slug ("music" → "Music").
+function catLabel(c: string): string {
+  return c.charAt(0).toUpperCase() + c.slice(1);
+}
 
 // Card location line: venue (and city) when set, else the organizer name.
 function locationLabel(e: EventCard): string {
