@@ -323,8 +323,13 @@ Build is sequenced into phases (riskiest correctness work — payments + invento
       to stamp it (JSON in prod/`LOG_FORMAT=json`, pretty in dev); wired in main.ts (app.useLogger +
       bufferLogs) + worker.ts (Logger.overrideLogger); `requestId` in the error envelope + Sentry tag.
       Live-verified. **Set `LOG_FORMAT=json` on Render** (API + worker) to get JSON logs in prod.
-    - **Remaining 9.1:** propagate the correlation id **HTTP→jobs** (outbox `correlation_id` → worker
-      per-job ALS scope); pick + wire a **log platform** (retention/search — Grafana/Better Stack/Axiom)
+    - **Correlation id propagated HTTP→jobs ✅ DONE (merged, PR #45 `f3aa62d`):** outbox
+      `correlation_id` (migration 0020) stamped by `enqueueInTx`; relay carries it into the pg-boss
+      payload under a reserved key (`shared/queue/job-context.ts`); worker runs each job in that
+      correlation scope (`runWithJobCorrelation`) so its logs + anything it enqueues inherit the id
+      (fresh per-run id for scheduled jobs/replays); key stripped at the dead-letter boundary. Worker
+      handlers refactored to a single `job<T>` wrapper.
+    - **Remaining 9.1:** pick + wire a **log platform** (retention/search — Grafana/Better Stack/Axiom)
       + **alerting/on-call**; **OTel tracing** on checkout/webhooks; **IR runbook** + severity/postmortem
       template; uptime/synthetic monitoring; **public status page**. Then 9.2 DR → 9.3 security → 9.7
       legal; 9.0 edge WAF still deferred (Cloudflare/domain).
