@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '../../db/test-db';
 import { deadLetterJobs } from '../../db/schema/outbox';
 import { recordDeadLetter } from './dead-letter';
+import { CORRELATION_KEY } from './job-context';
 
 test('recordDeadLetter persists the queue + payload for replay', async () => {
   const { db } = await createTestDb();
@@ -13,6 +14,16 @@ test('recordDeadLetter persists the queue + payload for replay', async () => {
   assert.equal(row.jobId, 'job_123');
   assert.deepEqual(row.data, { orderId: 'o1' });
   assert.equal(row.resolvedAt, null, 'starts unresolved (needs attention)');
+});
+
+test('recordDeadLetter strips the reserved correlation key from the persisted payload (9.1)', async () => {
+  const { db } = await createTestDb();
+  // The relay merges __correlationId into the wire payload; the DLQ record must store the clean
+  // original so ops/replay never see the infra-only key.
+  await recordDeadLetter(db, { queue: 'issue-tickets', data: { orderId: 'o9', [CORRELATION_KEY]: 'req-1' } });
+
+  const [row] = await db.select().from(deadLetterJobs).where(eq(deadLetterJobs.queue, 'issue-tickets'));
+  assert.deepEqual(row.data, { orderId: 'o9' });
 });
 
 test('recordDeadLetter never throws back into the queue, even on a bad db', async () => {

@@ -18,6 +18,9 @@ export const outbox = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     job: text('job').notNull(), // JobName (queue.ts)
     data: jsonb('data').notNull(),
+    // 9.1 — the correlation/request id active when the job was enqueued, so logs from the resulting
+    // worker job tie back to the originating HTTP request. NULL ⇒ enqueued outside a request scope.
+    correlationId: text('correlation_id'),
     sentAt: timestamp('sent_at', { withTimezone: true }), // NULL ⇒ pending
     ...timestamps,
   },
