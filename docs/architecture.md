@@ -726,6 +726,18 @@ scaffolding:
 
 ## 12. Change Log
 
+- 2026-06-26 — **Phase 9.1 (observability) — correlation id propagated HTTP→jobs (merged to `main`,
+  PR #45).** Extends PR #43 across the process boundary: a request's correlation id now follows its
+  work into the worker, so a checkout's `webhook → issue-tickets → send-confirmation` chain shares one
+  id in the logs. The `outbox` gains a nullable `correlation_id` (migration 0020); `enqueueInTx`
+  stamps the active `getRequestId()`; the relay carries it into the pg-boss job payload under a
+  reserved key (`shared/queue/job-context.ts` — pg-boss delivers only `data` to handlers); the worker
+  runs each job inside that correlation scope (`runWithJobCorrelation` → request-context ALS), so the
+  job's logs and anything it enqueues in turn inherit the id (a fresh per-run id is generated when none
+  was propagated — scheduled jobs/replays). The reserved key is stripped at the dead-letter
+  persistence boundary so durable/replay payloads stay clean. Worker handlers refactored from the
+  `captured(jobs⇒loop)` boilerplate to a single `job<T>(data⇒…)` wrapper. `/code-review` self-review
+  applied. **Next 9.1:** log platform + alerting, OTel tracing, IR runbook, status page.
 - 2026-06-24 — **Phase 9.1 (observability) — correlation IDs + structured JSON logging (merged to
   `main`, PR #43).** First 9.1 slice (code-only, no vendor). The per-request ALS context
   (`shared/request-context`) now carries a `requestId`: an inbound `x-request-id` is honored when sane
