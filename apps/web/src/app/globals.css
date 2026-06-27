@@ -149,6 +149,16 @@
   );
 }
 
+/* Hide the scrollbar on horizontal scroll rails (category chips, trending rail) — the mobile
+   Discovery design scrolls these by swipe, with no visible track. */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Base resets — SCOPED to the buyer surface so legacy surfaces are untouched. */
 @layer base {
   .theme-buyer,
