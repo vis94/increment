@@ -26,6 +26,12 @@ function activeKey(pathname: string): string {
 
 export function MobileTabBar() {
   const pathname = usePathname() ?? '/';
+
+  // The event-detail page owns the bottom of the mobile viewport with its own fixed buy bar +
+  // ticket sheet; the tab bar (also fixed bottom-0) would sit on top of and cover it. Hide the tab
+  // bar there so the buy module is reachable. (Both routes are marketplace surfaces anyway.)
+  if (pathname.startsWith('/e/')) return null;
+
   const active = activeKey(pathname);
 
   return (
