@@ -37,7 +37,7 @@
     "reflect-metadata": "^0.2.2",
     "resend": "^6.12.4",
     "rxjs": "^7.8.1",
-    "stripe": "^17.7.0",
+    "stripe": "^22.2.3",
     "svix": "^1.96.0"
   },
   "devDependencies": {
